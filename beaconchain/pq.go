@@ -13,6 +13,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
@@ -27,7 +28,6 @@ type pqBuilder struct {
 	dynSsz          *dynssz.DynSsz
 	shadowForkBlock *types.Block
 	validators      []*validators.Validator
-	state           *PQBeaconState
 }
 
 func NewPQBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
@@ -70,18 +70,18 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("failed to compute deposit root: %w", err)
 	}
 
-	emptyExecutionRequests := &PQExecutionRequests{}
+	emptyExecutionRequests := &pq.ExecutionRequests{}
 
 	executionRequestsRoot, err := b.dynSsz.HashTreeRoot(emptyExecutionRequests)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute empty execution requests root: %w", err)
 	}
 
-	genesisBlockBody := &PQBeaconBlockBody{
+	genesisBlockBody := &pq.BeaconBlockBody{
 		ETH1Data: &phase0.ETH1Data{
 			BlockHash: make([]byte, 32),
 		},
-		SignedExecutionPayloadBid: &PQSignedExecutionPayloadBid{
+		SignedExecutionPayloadBid: &pq.SignedExecutionPayloadBid{
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 				ExecutionRequestsRoot: executionRequestsRoot,
@@ -98,10 +98,10 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
 	registry, _ := beaconutils.GetGenesisValidators(b.clConfig, genesisVals)
 
-	clValidators := make([]*PQValidator, len(registry))
+	clValidators := make([]*pq.Validator, len(registry))
 	for i, validator := range registry {
-		clValidators[i] = &PQValidator{
-			Pubkey:                     genesisVals[i].PQKeys.XMSSPublicKey,
+		clValidators[i] = &pq.Validator{
+			PublicKey:                  genesisVals[i].PQKeys.XMSSPublicKey,
 			VRFRoot:                    genesisVals[i].PQKeys.VRFRoot,
 			WithdrawalCredentials:      validator.WithdrawalCredentials,
 			EffectiveBalance:           validator.EffectiveBalance,
@@ -114,7 +114,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	validatorsRoot, err := b.dynSsz.HashTreeRoot(&struct {
-		Validators []*PQValidator `ssz-type:"progressive-list"`
+		Validators []*pq.Validator `ssz-type:"progressive-list"`
 	}{clValidators})
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute validators root: %w", err)
@@ -122,10 +122,10 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 
 	builders := beaconutils.GetGenesisBuilders(b.clConfig, genesisBuilders)
 
-	clBuilders := make([]*PQBuilder, len(builders))
+	clBuilders := make([]*pq.Builder, len(builders))
 	for i, builder := range builders {
-		clBuilders[i] = &PQBuilder{
-			Pubkey:            genesisBuilders[i].PQKeys.XMSSPublicKey,
+		clBuilders[i] = &pq.Builder{
+			PublicKey:         genesisBuilders[i].PQKeys.XMSSPublicKey,
 			Version:           builder.Version,
 			ExecutionAddress:  builder.ExecutionAddress,
 			Balance:           builder.Balance,
@@ -172,7 +172,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	forkVersion, _ := b.clConfig.GetBytes("PQ_FORK_VERSION")
 	previousForkVersion, _ := b.clConfig.GetBytes("GLOAS_FORK_VERSION")
 
-	b.state = &PQBeaconState{
+	state := &pq.BeaconState{
 		GenesisTime:           minGenesisTime + genesisDelay,
 		GenesisValidatorsRoot: validatorsRoot,
 		Fork: &phase0.Fork{
@@ -195,7 +195,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		CurrentJustifiedCheckpoint:  &phase0.Checkpoint{},
 		FinalizedCheckpoint:         &phase0.Checkpoint{},
 		RANDAOMixes:                 beaconutils.SeedRandomMixes(phase0.Hash32(genesisBlockHash), b.clConfig),
-		Validators:                  clValidators,
+		XMSSValidators:              clValidators,
 		Balances:                    beaconutils.GetGenesisBalances(b.clConfig, genesisVals),
 		Slashings:                   make([]phase0.Gwei, epochsPerSlashingVector),
 		PreviousEpochParticipation:  make([]altair.ParticipationFlags, len(clValidators)),
@@ -206,7 +206,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PendingPartialWithdrawals:   []*electra.PendingPartialWithdrawal{},
 		PendingConsolidations:       []*electra.PendingConsolidation{},
 		ProposerLookahead:           proposers,
-		Builders:                    clBuilders,
+		XMSSBuilders:                clBuilders,
 		LatestExecutionPayloadBid: &gloas.ExecutionPayloadBid{
 			ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 			ExecutionRequestsRoot: executionRequestsRoot,
@@ -217,34 +217,34 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,
-		ValidatorPreregistrations:    []*PQValidatorPreregistration{},
-		BuilderPreregistrations:      []*PQBuilderPreregistration{},
+		ValidatorPreregistrations:    []*pq.ValidatorPreregistration{},
+		BuilderPreregistrations:      []*pq.BuilderPreregistration{},
 		AggregationCommitteeWindow:   aggregationCommitteeWindow,
 	}
 
-	stateRoot, err := b.dynSsz.HashTreeRoot(b.state)
+	stateRoot, err := b.dynSsz.HashTreeRoot(state)
 	if err != nil {
 		return nil, fmt.Errorf("failed to compute genesis state root: %w", err)
 	}
 
 	logrus.Infof("genesis version: pq")
-	logrus.Infof("genesis time: %v", b.state.GenesisTime)
-	logrus.Infof("genesis validators root: 0x%x", b.state.GenesisValidatorsRoot)
+	logrus.Infof("genesis time: %v", state.GenesisTime)
+	logrus.Infof("genesis validators root: 0x%x", state.GenesisValidatorsRoot)
 	logrus.Infof("genesis state root: 0x%x", stateRoot)
 
-	return &spec.VersionedBeaconState{Version: DataVersionPQ}, nil
+	return &spec.VersionedBeaconState{Version: spec.DataVersionPQ, PQ: state}, nil
 }
 
 func (b *pqBuilder) Serialize(state *spec.VersionedBeaconState, contentType http.ContentType) ([]byte, error) {
-	if state.Version != DataVersionPQ || b.state == nil {
+	if state.Version != spec.DataVersionPQ || state.PQ == nil {
 		return nil, fmt.Errorf("unsupported version: %s", state.Version)
 	}
 
 	switch contentType {
 	case http.ContentTypeSSZ:
-		return b.dynSsz.MarshalSSZ(b.state)
+		return b.dynSsz.MarshalSSZ(state.PQ)
 	case http.ContentTypeJSON:
-		return marshalPQJSON(b.state)
+		return state.PQ.MarshalJSON()
 	default:
 		return nil, fmt.Errorf("unsupported content type: %s", contentType)
 	}
