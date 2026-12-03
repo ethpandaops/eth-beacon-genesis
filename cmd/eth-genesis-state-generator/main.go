@@ -8,6 +8,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethpandaops/go-eth2-client/http"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli/v3"
@@ -159,7 +160,7 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	var xmssPubkeys *validators.XMSSPubkeySource
 
-	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == beaconchain.DataVersionPQ
+	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == spec.DataVersionPQ
 	if withPQKeys {
 		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
 		if !ok {

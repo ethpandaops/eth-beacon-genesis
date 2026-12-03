@@ -5,11 +5,11 @@ go 1.26.10
 require (
 	github.com/OffchainLabs/go-bitfield v0.0.0-20251031151322-f427d04d8506
 	github.com/ethereum/go-ethereum v1.17.6
-	github.com/ethpandaops/go-eth2-client v0.1.11-0.20261009113423-329cfee1d481
+	github.com/ethpandaops/go-eth2-client v0.1.13-0.20261203213124-97971362f693
 	github.com/herumi/bls-eth-go-binary v1.37.0
 	github.com/holiman/uint256 v1.3.2
 	github.com/nalepae/go-leanxmss v0.0.0-20261116143821-bafbae50fe8b
-	github.com/pk910/dynamic-ssz v1.3.3-0.20260921152246-990798fa9718
+	github.com/pk910/dynamic-ssz v1.4.0
 	github.com/protolambda/bls12-381-util v0.1.0
 	github.com/sirupsen/logrus v1.10.2
 	github.com/tyler-smith/go-bip39 v1.1.0
