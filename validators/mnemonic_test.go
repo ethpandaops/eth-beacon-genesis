@@ -290,7 +290,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 
 	cacheDir := t.TempDir()
 
-	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir})
+	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1337})
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		}
 	}
 
-	if value, _ := hex.DecodeString("155a29b971da2b771fdf52c768af63fa03f78f25487e3e0ed03d012b7039d88b"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("808f940b799ce4a79b65afffca583439e2deb0234334e5c33ed8571d284257aa"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 0: %x", validators[0].PQKeys.XMSSPublicKey)
 	}
 
@@ -336,7 +336,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	}))
 	defer server.Close()
 
-	fromCache, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, URL: server.URL + "/keys/"})
+	fromCache, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, URL: server.URL + "/keys/", ChainID: 1337})
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
@@ -345,7 +345,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected the cache to take precedence over the url")
 	}
 
-	fetched, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys"})
+	fetched, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337})
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
@@ -356,7 +356,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 
 	served = served[:6*64]
 
-	partial, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys"})
+	partial, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337})
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}

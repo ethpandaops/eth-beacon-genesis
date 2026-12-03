@@ -10,7 +10,7 @@ func init() {
 }
 
 func TestVRFNode(t *testing.T) {
-	seed := VRFSeed([]byte{1, 2, 3})
+	seed := [32]byte{1, 2, 3}
 
 	const depth = 18
 

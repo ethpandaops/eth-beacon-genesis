@@ -14,18 +14,20 @@ import (
 	"strings"
 	"time"
 
+	leanxmss "github.com/nalepae/go-leanxmss"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
 
 const (
 	xmssRecordSize    = 64
-	xmssKeyFileDomain = "leanxmss-full-keccak-vrf-keys"
+	xmssKeyFileDomain = "leanxmss-erc8517-keys"
 )
 
 type XMSSPubkeySource struct {
 	CacheDir string
 	URL      string
+	ChainID  uint64
 }
 
 func mnemonicFingerprint(seed []byte) string {
@@ -33,15 +35,19 @@ func mnemonicFingerprint(seed []byte) string {
 	return hex.EncodeToString(hash[:8])
 }
 
-func (s *XMSSPubkeySource) fileName(seed []byte) string {
-	return mnemonicFingerprint(seed) + ".bin"
+func (s *XMSSPubkeySource) fileName(seed []byte, role PQRole) string {
+	return fmt.Sprintf("%s-%d-%s.bin", mnemonicFingerprint(seed), s.ChainID, role)
 }
 
-func (s *XMSSPubkeySource) keys(seed []byte, start, count uint64) ([]PQKeyMaterial, error) {
+func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) ([]PQKeyMaterial, error) {
+	if err := checkPQChainID(s.ChainID); err != nil {
+		return nil, err
+	}
+
 	keys := make([]PQKeyMaterial, count)
 
 	if s.CacheDir != "" {
-		if err := s.readCache(seed, start, keys); err != nil {
+		if err := s.readCache(seed, role, start, keys); err != nil {
 			return nil, fmt.Errorf("failed to read xmss key cache: %w", err)
 		}
 	}
@@ -50,7 +56,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, start, count uint64) ([]PQKeyMateri
 	cached := int(count) - missing //nolint:gosec // validator counts fit in int
 
 	if missing > 0 && s.URL != "" {
-		if err := s.fetch(seed, start, keys); err != nil {
+		if err := s.fetch(seed, role, start, keys); err != nil {
 			logrus.Warnf("failed to fetch xmss keys, deriving them instead: %v", err)
 		}
 	}
@@ -59,7 +65,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, start, count uint64) ([]PQKeyMateri
 	derived := missing - fetched
 
 	if derived > 0 {
-		if err := deriveMissing(seed, start, keys); err != nil {
+		if err := s.deriveMissing(seed, role, start, keys); err != nil {
 			return nil, err
 		}
 	}
@@ -67,7 +73,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, start, count uint64) ([]PQKeyMateri
 	logrus.Infof("leanXMSS keys: %d from cache, %d fetched, %d derived", cached, fetched, derived)
 
 	if s.CacheDir != "" && fetched+derived > 0 {
-		if err := s.writeCache(seed, start, keys); err != nil {
+		if err := s.writeCache(seed, role, start, keys); err != nil {
 			return nil, fmt.Errorf("failed to write xmss key cache: %w", err)
 		}
 	}
@@ -75,7 +81,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, start, count uint64) ([]PQKeyMateri
 	return keys, nil
 }
 
-func deriveMissing(seed []byte, start uint64, keys []PQKeyMaterial) error {
+func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial) error {
 	var g errgroup.Group
 
 	g.SetLimit(runtime.NumCPU())
@@ -88,23 +94,32 @@ func deriveMissing(seed []byte, start uint64, keys []PQKeyMaterial) error {
 			continue
 		}
 
-		idx := start + uint64(i)
+		accountSeed, err := PQAccountSeed(seed, s.ChainID, role, start+uint64(i))
+		if err != nil {
+			return err
+		}
 
-		g.Go(func() error {
-			root, err := deriveVRFRoot(seed, idx)
+		if role == PQRoleValidator {
+			vrfSeed, err := PQVRFSeed(accountSeed)
 			if err != nil {
 				return err
 			}
 
-			keys[i].VRFRoot = root
+			g.Go(func() error {
+				keys[i].VRFRoot = VRFRoot(vrfSeed)
 
-			return nil
-		})
+				return nil
+			})
+		}
 
-		pubkey, err := deriveXMSSPubkey(seed, idx)
+		xmssSeed, err := PQXMSSSeed(accountSeed)
 		if err != nil {
 			return err
 		}
+
+		var pubkey [32]byte
+
+		copy(pubkey[:], leanxmss.NewKeyFromSeed(xmssSeed).PublicKey().Bytes())
 
 		keys[i].XMSSPublicKey = pubkey
 		derived++
@@ -138,8 +153,8 @@ func fillMissing(keys []PQKeyMaterial, data []byte) {
 	}
 }
 
-func (s *XMSSPubkeySource) readCache(seed []byte, start uint64, keys []PQKeyMaterial) error {
-	file, err := os.Open(filepath.Join(s.CacheDir, s.fileName(seed)))
+func (s *XMSSPubkeySource) readCache(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial) error {
+	file, err := os.Open(filepath.Join(s.CacheDir, s.fileName(seed, role)))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -162,12 +177,12 @@ func (s *XMSSPubkeySource) readCache(seed []byte, start uint64, keys []PQKeyMate
 	return nil
 }
 
-func (s *XMSSPubkeySource) writeCache(seed []byte, start uint64, keys []PQKeyMaterial) error {
+func (s *XMSSPubkeySource) writeCache(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial) error {
 	if err := os.MkdirAll(s.CacheDir, 0o755); err != nil {
 		return err
 	}
 
-	file, err := os.OpenFile(filepath.Join(s.CacheDir, s.fileName(seed)), os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(filepath.Join(s.CacheDir, s.fileName(seed, role)), os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
@@ -185,11 +200,11 @@ func (s *XMSSPubkeySource) writeCache(seed []byte, start uint64, keys []PQKeyMat
 	return err
 }
 
-func (s *XMSSPubkeySource) fetch(seed []byte, start uint64, keys []PQKeyMaterial) error {
+func (s *XMSSPubkeySource) fetch(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+"/"+s.fileName(seed), http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+"/"+s.fileName(seed, role), http.NoBody)
 	if err != nil {
 		return err
 	}
