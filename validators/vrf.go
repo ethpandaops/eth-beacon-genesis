@@ -1,7 +1,6 @@
 package validators
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
 	"sync"
 
@@ -10,15 +9,10 @@ import (
 
 const (
 	VRFTreeDepth     = 31
-	vrfSeedDomain    = "vrf-seed"
 	vrfSecretDomain  = "VRF_SECRET"
 	vrfLeafDomain    = "VRF_LEAF"
 	vrfParallelDepth = 16
 )
-
-func VRFSeed(signingKey []byte) [32]byte {
-	return sha256.Sum256(append([]byte(vrfSeedDomain), signingKey...))
-}
 
 func VRFSecret(seed [32]byte, index uint64) [32]byte {
 	var buf [len(vrfSecretDomain) + 40]byte
