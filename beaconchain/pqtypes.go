@@ -42,10 +42,10 @@ type PQValidatorPreregistrationRequest struct {
 }
 
 type PQValidatorPreregistration struct {
-	Pubkey                [32]byte    `json:"pubkey"`
-	WithdrawalCredentials [32]byte    `json:"withdrawal_credentials"`
-	VRFRoot               phase0.Root `json:"vrf_root"`
-	ExpirySlot            phase0.Slot `json:"expiry_slot"`
+	Pubkey                [32]byte     `json:"pubkey"`
+	WithdrawalCredentials [32]byte     `json:"withdrawal_credentials"`
+	VRFRoot               phase0.Root  `json:"vrf_root"`
+	ExpiryEpoch           phase0.Epoch `json:"expiry_epoch"`
 }
 
 type PQBuilderPreregistrationRequest struct {
@@ -54,9 +54,9 @@ type PQBuilderPreregistrationRequest struct {
 }
 
 type PQBuilderPreregistration struct {
-	Pubkey                [32]byte    `json:"pubkey"`
-	WithdrawalCredentials [32]byte    `json:"withdrawal_credentials"`
-	ExpirySlot            phase0.Slot `json:"expiry_slot"`
+	Pubkey                [32]byte     `json:"pubkey"`
+	WithdrawalCredentials [32]byte     `json:"withdrawal_credentials"`
+	ExpiryEpoch           phase0.Epoch `json:"expiry_epoch"`
 }
 
 type PQVoluntaryExitRequest struct {
