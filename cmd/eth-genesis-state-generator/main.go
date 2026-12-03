@@ -69,7 +69,7 @@ var (
 
 	xmssPubkeyCacheFlag = &cli.StringFlag{
 		Name:  "xmss-pubkey-cache",
-		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>.bin file per mnemonic, 64 bytes per key index)",
+		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>-<chain id>-<role>.bin file per mnemonic, 64 bytes per key index)",
 	}
 	xmssPubkeyURLFlag = &cli.StringFlag{
 		Name:  "xmss-pubkey-url",
@@ -161,9 +161,15 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == beaconchain.DataVersionPQ
 	if withPQKeys {
+		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
+		if !ok {
+			return fmt.Errorf("DEPOSIT_CHAIN_ID is missing from the consensus config")
+		}
+
 		xmssPubkeys = &validators.XMSSPubkeySource{
 			CacheDir: cmd.String(xmssPubkeyCacheFlag.Name),
 			URL:      cmd.String(xmssPubkeyURLFlag.Name),
+			ChainID:  chainID,
 		}
 
 		logrus.Infof("genesis fork is pq, deriving leanXMSS keys and VRF roots for mnemonic validators")
