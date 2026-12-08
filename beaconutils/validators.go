@@ -144,7 +144,7 @@ func GetGenesisBuilders(cfg *beaconconfig.Config, vals []*validators.Validator) 
 
 		builder := &gloas.Builder{
 			PublicKey:         val.PublicKey,
-			Version:           payloadBuilderVersion,
+			BuilderVersion:    payloadBuilderVersion,
 			ExecutionAddress:  executionAddress,
 			DepositEpoch:      0,
 			WithdrawableEpoch: phase0.Epoch(cfg.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615)),

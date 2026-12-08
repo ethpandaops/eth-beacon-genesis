@@ -1,0 +1,502 @@
+package beaconchain
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethpandaops/go-eth2-client/http"
+	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	hbls "github.com/herumi/bls-eth-go-binary/bls"
+
+	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
+	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
+	"github.com/ethpandaops/eth-beacon-genesis/validators"
+)
+
+const expectedEmptyHezeExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
+
+func newTestHezeConfig(t *testing.T, preset string) *beaconconfig.Config {
+	t.Helper()
+
+	cfgYAML := fmt.Sprintf(`PRESET_BASE: %q
+CONFIG_NAME: "hegota-test"
+MIN_GENESIS_ACTIVE_VALIDATOR_COUNT: 16
+MIN_GENESIS_TIME: 1700000000
+GENESIS_FORK_VERSION: 0x00000000
+GENESIS_DELAY: 600
+ALTAIR_FORK_VERSION: 0x01000000
+ALTAIR_FORK_EPOCH: 0
+BELLATRIX_FORK_VERSION: 0x02000000
+BELLATRIX_FORK_EPOCH: 0
+CAPELLA_FORK_VERSION: 0x03000000
+CAPELLA_FORK_EPOCH: 0
+DENEB_FORK_VERSION: 0x04000000
+DENEB_FORK_EPOCH: 0
+ELECTRA_FORK_VERSION: 0x05000000
+ELECTRA_FORK_EPOCH: 0
+FULU_FORK_VERSION: 0x06000000
+FULU_FORK_EPOCH: 0
+GLOAS_FORK_VERSION: 0x07000000
+GLOAS_FORK_EPOCH: 0
+HEZE_FORK_VERSION: 0x08000000
+HEZE_FORK_EPOCH: 0
+`, preset)
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatalf("failed to write test config: %v", err)
+	}
+
+	cfg, err := beaconconfig.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("failed to load test config: %v", err)
+	}
+
+	return cfg
+}
+
+func newTestELGenesis() *core.Genesis {
+	return &core.Genesis{
+		Config: &params.ChainConfig{
+			ChainID: big.NewInt(1337),
+		},
+		Timestamp:  1700000000,
+		GasLimit:   30_000_000,
+		Difficulty: big.NewInt(0),
+		ExtraData:  []byte("hegota-devnet-0"),
+	}
+}
+
+func newTestBLSPubKey(t *testing.T, seed string) phase0.BLSPubKey {
+	t.Helper()
+
+	sum := sha256.Sum256([]byte(seed))
+
+	var sk hbls.SecretKey
+	if err := sk.SetLittleEndianMod(sum[:]); err != nil {
+		t.Fatalf("failed to derive BLS secret key: %v", err)
+	}
+
+	var pubkey phase0.BLSPubKey
+
+	copy(pubkey[:], sk.GetPublicKey().Serialize())
+
+	return pubkey
+}
+
+func newTestValidators(t *testing.T, validatorCount, builderCount int) []*validators.Validator {
+	t.Helper()
+
+	result := make([]*validators.Validator, 0, validatorCount+builderCount)
+
+	for i := range validatorCount {
+		creds := make([]byte, 32)
+
+		switch i % 3 {
+		case 0:
+			creds[0] = 0x02
+		case 1:
+			creds[0] = 0x01
+		default:
+			creds[0] = 0x00
+		}
+
+		creds[31] = byte(i + 1)
+		balance := uint64(32_000_000_000)
+
+		result = append(result, &validators.Validator{
+			PublicKey:             newTestBLSPubKey(t, fmt.Sprintf("heze-validator-%d", i)),
+			WithdrawalCredentials: creds,
+			Balance:               &balance,
+		})
+	}
+
+	for i := range builderCount {
+		creds := make([]byte, 32)
+		creds[0] = beaconutils.BuilderWithdrawalPrefix
+		creds[31] = byte(i + 1)
+		balance := uint64(32_000_000_000)
+
+		result = append(result, &validators.Validator{
+			PublicKey:             newTestBLSPubKey(t, fmt.Sprintf("heze-builder-%d", i)),
+			WithdrawalCredentials: creds,
+			Balance:               &balance,
+		})
+	}
+
+	return result
+}
+
+func TestHezePresetConstants(t *testing.T) {
+	for _, preset := range []string{"minimal", "mainnet"} {
+		t.Run(preset, func(t *testing.T) {
+			cfg := newTestHezeConfig(t, preset)
+
+			valMax, ok := cfg.GetUint("MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD")
+			if !ok || valMax != 1024 {
+				t.Errorf("MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD: got (%d, %v), want (1024, true)", valMax, ok)
+			}
+
+			builderMax, ok := cfg.GetUint("MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD")
+			if !ok || builderMax != 1024 {
+				t.Errorf("MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD: got (%d, %v), want (1024, true)", builderMax, ok)
+			}
+
+			for _, removedKey := range []string{
+				"INCLUSION_LIST_COMMITTEE_SIZE",
+				"MAX_SIGNED_INCLUSION_LIST_SIZE",
+				"MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_HEZE",
+			} {
+				if _, found := cfg.Get(removedKey); found {
+					t.Errorf("removed FOCIL preset key %q should not be present in %s preset", removedKey, preset)
+				}
+			}
+		})
+	}
+}
+
+func TestHezeGenesisState(t *testing.T) {
+	const (
+		validatorCount = 32
+		builderCount   = 2
+	)
+
+	testVals := newTestValidators(t, validatorCount, builderCount)
+
+	for _, preset := range []string{"minimal", "mainnet"} {
+		t.Run(preset, func(t *testing.T) {
+			clConfig := newTestHezeConfig(t, preset)
+			elGenesis := newTestELGenesis()
+
+			if got := GetGenesisForkVersion(clConfig); got != spec.DataVersionHeze {
+				t.Fatalf("GetGenesisForkVersion() = %v, want %v", got, spec.DataVersionHeze)
+			}
+
+			builder := NewGenesisBuilder(elGenesis, clConfig)
+			if builder == nil {
+				t.Fatal("NewGenesisBuilder returned nil")
+			}
+
+			builder.AddValidators(testVals)
+
+			versionedState, err := builder.BuildState()
+			if err != nil {
+				t.Fatalf("BuildState() failed: %v", err)
+			}
+
+			verifyHezeGenesisFields(t, clConfig, elGenesis, versionedState, validatorCount, builderCount)
+
+			wantRoot := verifyHezeSSZRoundTrip(t, builder, clConfig, versionedState, preset)
+			verifyHezeJSONRoundTrip(t, builder, clConfig, versionedState, wantRoot)
+		})
+	}
+}
+
+func verifyHezeGenesisFields(
+	t *testing.T,
+	clConfig *beaconconfig.Config,
+	elGenesis *core.Genesis,
+	versionedState *spec.VersionedBeaconState,
+	validatorCount int,
+	builderCount int,
+) {
+	t.Helper()
+
+	if versionedState.Version != spec.DataVersionHeze {
+		t.Fatalf("version = %v, want %v", versionedState.Version, spec.DataVersionHeze)
+	}
+
+	state := versionedState.Heze
+	if state == nil {
+		t.Fatal("versionedState.Heze is nil")
+	}
+
+	if state.GenesisTime != 1700000600 {
+		t.Errorf("GenesisTime = %d, want 1700000600", state.GenesisTime)
+	}
+
+	if state.Fork == nil {
+		t.Fatal("Fork is nil")
+	}
+
+	wantPrevVersion := phase0.Version{0x07, 0x00, 0x00, 0x00}
+	wantCurrVersion := phase0.Version{0x08, 0x00, 0x00, 0x00}
+
+	if state.Fork.PreviousVersion != wantPrevVersion || state.Fork.CurrentVersion != wantCurrVersion || state.Fork.Epoch != 0 {
+		t.Errorf("Fork = %+v, want prev=%x curr=%x epoch=0", state.Fork, wantPrevVersion, wantCurrVersion)
+	}
+
+	genesisBlock := elGenesis.ToBlock()
+	genesisBlockHash := phase0.Hash32(genesisBlock.Hash())
+
+	if state.LatestBlockHash != genesisBlockHash {
+		t.Errorf("LatestBlockHash = %x, want %x", state.LatestBlockHash, genesisBlockHash)
+	}
+
+	verifyHezeGenesisBidAndHeader(t, clConfig, state, genesisBlockHash, genesisBlock.GasLimit())
+
+	if state.ValidatorPQRegistrations == nil || len(state.ValidatorPQRegistrations) != 0 {
+		t.Errorf("ValidatorPQRegistrations = %#v, want non-nil empty slice", state.ValidatorPQRegistrations)
+	}
+
+	if state.BuilderPQRegistrations == nil || len(state.BuilderPQRegistrations) != 0 {
+		t.Errorf("BuilderPQRegistrations = %#v, want non-nil empty slice", state.BuilderPQRegistrations)
+	}
+
+	if len(state.Validators) != validatorCount {
+		t.Errorf("len(Validators) = %d, want %d", len(state.Validators), validatorCount)
+	}
+
+	if len(state.Builders) != builderCount {
+		t.Errorf("len(Builders) = %d, want %d", len(state.Builders), builderCount)
+	}
+
+	for i, b := range state.Builders {
+		if b.BuilderVersion != 0 {
+			t.Errorf("Builders[%d].BuilderVersion = %d, want 0", i, b.BuilderVersion)
+		}
+	}
+
+	slotsPerHistoricalRoot := clConfig.GetUintDefault("SLOTS_PER_HISTORICAL_ROOT", 8192)
+	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
+	syncCommitteeSize := clConfig.GetUintDefault("SYNC_COMMITTEE_SIZE", 512)
+	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
+
+	if uint64(len(state.BlockRoots)) != slotsPerHistoricalRoot {
+		t.Errorf("len(BlockRoots) = %d, want %d", len(state.BlockRoots), slotsPerHistoricalRoot)
+	}
+
+	if uint64(len(state.BuilderPendingPayments)) != slotsPerEpoch*2 {
+		t.Errorf("len(BuilderPendingPayments) = %d, want %d", len(state.BuilderPendingPayments), slotsPerEpoch*2)
+	}
+
+	if uint64(len(state.CurrentSyncCommittee.Pubkeys)) != syncCommitteeSize {
+		t.Errorf("len(CurrentSyncCommittee.Pubkeys) = %d, want %d", len(state.CurrentSyncCommittee.Pubkeys), syncCommitteeSize)
+	}
+
+	if uint64(len(state.PTCWindow)) != slotsPerEpoch*3 || uint64(len(state.PTCWindow[0])) != ptcSize {
+		t.Errorf("PTCWindow dimensions = %dx%d, want %dx%d", len(state.PTCWindow), len(state.PTCWindow[0]), slotsPerEpoch*3, ptcSize)
+	}
+}
+
+func verifyHezeGenesisBidAndHeader(
+	t *testing.T,
+	clConfig *beaconconfig.Config,
+	state *heze.BeaconState,
+	genesisBlockHash phase0.Hash32,
+	gasLimit uint64,
+) {
+	t.Helper()
+
+	dynSsz := beaconutils.GetDynSSZ(clConfig)
+
+	emptyHezeReqs := &heze.ExecutionRequests{}
+
+	emptyHezeReqsRoot, err := dynSsz.HashTreeRoot(emptyHezeReqs)
+	if err != nil {
+		t.Fatalf("failed to hash empty heze ExecutionRequests: %v", err)
+	}
+
+	if gotHex := hex.EncodeToString(emptyHezeReqsRoot[:]); gotHex != expectedEmptyHezeExecutionRequestsRootHex {
+		t.Errorf("empty heze ExecutionRequests root = %s, want %s", gotHex, expectedEmptyHezeExecutionRequestsRootHex)
+	}
+
+	emptyGloasReqsRoot, err := dynSsz.HashTreeRoot(&gloas.ExecutionRequests{})
+	if err != nil {
+		t.Fatalf("failed to hash empty gloas ExecutionRequests: %v", err)
+	}
+
+	if emptyHezeReqsRoot == emptyGloasReqsRoot {
+		t.Fatal("expected empty heze ExecutionRequests root to differ from gloas ExecutionRequests root")
+	}
+
+	bid := state.LatestExecutionPayloadBid
+	if bid == nil {
+		t.Fatal("LatestExecutionPayloadBid is nil")
+	}
+
+	if bid.ParentBlockHash != genesisBlockHash {
+		t.Errorf("bid.ParentBlockHash = %x, want %x", bid.ParentBlockHash, genesisBlockHash)
+	}
+
+	if bid.BlockHash != (phase0.Hash32{}) {
+		t.Errorf("bid.BlockHash = %x, want zero hash", bid.BlockHash)
+	}
+
+	if bid.GasLimit != gasLimit {
+		t.Errorf("bid.GasLimit = %d, want %d", bid.GasLimit, gasLimit)
+	}
+
+	if bid.ExecutionRequestsRoot != emptyHezeReqsRoot {
+		t.Errorf("bid.ExecutionRequestsRoot = %x, want %x", bid.ExecutionRequestsRoot, emptyHezeReqsRoot)
+	}
+
+	syncCommitteeSize := clConfig.GetUintDefault("SYNC_COMMITTEE_SIZE", 512)
+	syncCommitteeMaskBytes := (syncCommitteeSize + 7) / 8
+
+	expectedBody := &heze.BeaconBlockBody{
+		SyncAggregate: &altair.SyncAggregate{
+			SyncCommitteeBits: make([]byte, syncCommitteeMaskBytes),
+		},
+		SignedExecutionPayloadBid: &gloas.SignedExecutionPayloadBid{
+			Message: &gloas.ExecutionPayloadBid{
+				ParentBlockHash:       genesisBlockHash,
+				GasLimit:              gasLimit,
+				ExecutionRequestsRoot: emptyHezeReqsRoot,
+			},
+			Signature: phase0.BLSSignature(make([]byte, 96)),
+		},
+		ParentExecutionRequests: emptyHezeReqs,
+	}
+
+	expectedBodyRoot, err := dynSsz.HashTreeRoot(expectedBody)
+	if err != nil {
+		t.Fatalf("failed to hash expected genesis block body: %v", err)
+	}
+
+	if state.LatestBlockHeader == nil || state.LatestBlockHeader.BodyRoot != expectedBodyRoot {
+		t.Errorf("LatestBlockHeader.BodyRoot = %x, want %x", state.LatestBlockHeader.BodyRoot, expectedBodyRoot)
+	}
+}
+
+func verifyHezeSSZRoundTrip(
+	t *testing.T,
+	builder BeaconGenesisBuilder,
+	clConfig *beaconconfig.Config,
+	versionedState *spec.VersionedBeaconState,
+	preset string,
+) [32]byte {
+	t.Helper()
+
+	dynSsz := beaconutils.GetDynSSZ(clConfig)
+
+	rootBefore, err := dynSsz.HashTreeRoot(versionedState.Heze)
+	if err != nil {
+		t.Fatalf("HashTreeRoot(before) failed: %v", err)
+	}
+
+	if rootBefore == ([32]byte{}) {
+		t.Fatal("HashTreeRoot returned zero root")
+	}
+
+	sszBytes, err := builder.Serialize(versionedState, http.ContentTypeSSZ)
+	if err != nil {
+		t.Fatalf("Serialize(SSZ) failed: %v", err)
+	}
+
+	var decoded heze.BeaconState
+	if err := dynSsz.UnmarshalSSZ(&decoded, sszBytes); err != nil {
+		t.Fatalf("UnmarshalSSZ failed: %v", err)
+	}
+
+	remarshaled, err := dynSsz.MarshalSSZ(&decoded)
+	if err != nil {
+		t.Fatalf("re-MarshalSSZ failed: %v", err)
+	}
+
+	if !bytes.Equal(sszBytes, remarshaled) {
+		t.Fatal("SSZ round-trip bytes mismatch")
+	}
+
+	rootAfter, err := dynSsz.HashTreeRoot(&decoded)
+	if err != nil {
+		t.Fatalf("HashTreeRoot(after) failed: %v", err)
+	}
+
+	if rootBefore != rootAfter {
+		t.Errorf("HashTreeRoot mismatch after SSZ round-trip: before=%x after=%x", rootBefore, rootAfter)
+	}
+
+	if preset == "mainnet" {
+		fastRoot, err := versionedState.Heze.HashTreeRoot()
+		if err != nil {
+			t.Fatalf("mainnet state.HashTreeRoot() failed: %v", err)
+		}
+
+		if fastRoot != rootBefore {
+			t.Errorf("mainnet fastssz HashTreeRoot = %x, dynSsz HashTreeRoot = %x", fastRoot, rootBefore)
+		}
+
+		var fastDecoded heze.BeaconState
+		if err := fastDecoded.UnmarshalSSZ(sszBytes); err != nil {
+			t.Fatalf("mainnet state.UnmarshalSSZ failed: %v", err)
+		}
+
+		fastDecodedRoot, err := fastDecoded.HashTreeRoot()
+		if err != nil {
+			t.Fatalf("mainnet fastDecoded.HashTreeRoot() failed: %v", err)
+		}
+
+		if fastDecodedRoot != rootBefore {
+			t.Errorf("mainnet fastDecoded root = %x, want %x", fastDecodedRoot, rootBefore)
+		}
+	}
+
+	return rootBefore
+}
+
+func verifyHezeJSONRoundTrip(
+	t *testing.T,
+	builder BeaconGenesisBuilder,
+	clConfig *beaconconfig.Config,
+	versionedState *spec.VersionedBeaconState,
+	wantRoot [32]byte,
+) {
+	t.Helper()
+
+	jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
+	if err != nil {
+		t.Fatalf("Serialize(JSON) failed: %v", err)
+	}
+
+	jsonStr := string(jsonBytes)
+
+	for _, wantField := range []string{
+		`"validator_pq_registrations":[]`,
+		`"builder_pq_registrations":[]`,
+	} {
+		if !strings.Contains(jsonStr, wantField) {
+			t.Errorf("JSON output missing %s", wantField)
+		}
+	}
+
+	for _, forbiddenField := range []string{
+		`"eth1_data"`,
+		`"inclusion_list_bits"`,
+		`"deposit_requests_start_index"`,
+	} {
+		if strings.Contains(jsonStr, forbiddenField) {
+			t.Errorf("JSON output unexpectedly contains removed field %s", forbiddenField)
+		}
+	}
+
+	var fromJSON heze.BeaconState
+	if err := json.Unmarshal(jsonBytes, &fromJSON); err != nil {
+		t.Fatalf("json.Unmarshal failed: %v", err)
+	}
+
+	dynSsz := beaconutils.GetDynSSZ(clConfig)
+
+	jsonRoot, err := dynSsz.HashTreeRoot(&fromJSON)
+	if err != nil {
+		t.Fatalf("HashTreeRoot(fromJSON) failed: %v", err)
+	}
+
+	if jsonRoot != wantRoot {
+		t.Errorf("HashTreeRoot mismatch after JSON round-trip: got %x, want %x", jsonRoot, wantRoot)
+	}
+}
