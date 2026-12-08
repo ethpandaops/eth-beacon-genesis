@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/params"
 	"github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec"
@@ -288,8 +289,12 @@ func verifyHezeGenesisFields(
 		t.Errorf("len(CurrentSyncCommittee.Pubkeys) = %d, want %d", len(state.CurrentSyncCommittee.Pubkeys), syncCommitteeSize)
 	}
 
-	if uint64(len(state.PTCWindow)) != slotsPerEpoch*3 || uint64(len(state.PTCWindow[0])) != ptcSize {
-		t.Errorf("PTCWindow dimensions = %dx%d, want %dx%d", len(state.PTCWindow), len(state.PTCWindow[0]), slotsPerEpoch*3, ptcSize)
+	if uint64(len(state.PTCWindow)) != slotsPerEpoch*3 {
+		t.Fatalf("len(PTCWindow) = %d, want %d", len(state.PTCWindow), slotsPerEpoch*3)
+	}
+
+	if uint64(len(state.PTCWindow[0])) != ptcSize {
+		t.Errorf("len(PTCWindow[0]) = %d, want %d", len(state.PTCWindow[0]), ptcSize)
 	}
 }
 
@@ -368,7 +373,11 @@ func verifyHezeGenesisBidAndHeader(
 		t.Fatalf("failed to hash expected genesis block body: %v", err)
 	}
 
-	if state.LatestBlockHeader == nil || state.LatestBlockHeader.BodyRoot != expectedBodyRoot {
+	if state.LatestBlockHeader == nil {
+		t.Fatal("LatestBlockHeader is nil")
+	}
+
+	if state.LatestBlockHeader.BodyRoot != expectedBodyRoot {
 		t.Errorf("LatestBlockHeader.BodyRoot = %x, want %x", state.LatestBlockHeader.BodyRoot, expectedBodyRoot)
 	}
 }
@@ -422,27 +431,27 @@ func verifyHezeSSZRoundTrip(
 	}
 
 	if preset == "mainnet" {
-		fastRoot, err := versionedState.Heze.HashTreeRoot()
+		genRoot, err := versionedState.Heze.HashTreeRoot()
 		if err != nil {
-			t.Fatalf("mainnet state.HashTreeRoot() failed: %v", err)
+			t.Fatalf("mainnet generated SSZ HashTreeRoot() failed: %v", err)
 		}
 
-		if fastRoot != rootBefore {
-			t.Errorf("mainnet fastssz HashTreeRoot = %x, dynSsz HashTreeRoot = %x", fastRoot, rootBefore)
+		if genRoot != rootBefore {
+			t.Errorf("mainnet generated SSZ HashTreeRoot = %x, dynSsz HashTreeRoot = %x", genRoot, rootBefore)
 		}
 
-		var fastDecoded heze.BeaconState
-		if err := fastDecoded.UnmarshalSSZ(sszBytes); err != nil {
-			t.Fatalf("mainnet state.UnmarshalSSZ failed: %v", err)
+		var genDecoded heze.BeaconState
+		if err := genDecoded.UnmarshalSSZ(sszBytes); err != nil {
+			t.Fatalf("mainnet generated SSZ UnmarshalSSZ failed: %v", err)
 		}
 
-		fastDecodedRoot, err := fastDecoded.HashTreeRoot()
+		genDecodedRoot, err := genDecoded.HashTreeRoot()
 		if err != nil {
-			t.Fatalf("mainnet fastDecoded.HashTreeRoot() failed: %v", err)
+			t.Fatalf("mainnet generated SSZ decoded HashTreeRoot() failed: %v", err)
 		}
 
-		if fastDecodedRoot != rootBefore {
-			t.Errorf("mainnet fastDecoded root = %x, want %x", fastDecodedRoot, rootBefore)
+		if genDecodedRoot != rootBefore {
+			t.Errorf("mainnet generated SSZ decoded root = %x, want %x", genDecodedRoot, rootBefore)
 		}
 	}
 
@@ -476,6 +485,8 @@ func verifyHezeJSONRoundTrip(
 
 	for _, forbiddenField := range []string{
 		`"eth1_data"`,
+		`"eth1_data_votes"`,
+		`"eth1_deposit_index"`,
 		`"inclusion_list_bits"`,
 		`"deposit_requests_start_index"`,
 	} {
@@ -499,4 +510,58 @@ func verifyHezeJSONRoundTrip(
 	if jsonRoot != wantRoot {
 		t.Errorf("HashTreeRoot mismatch after JSON round-trip: got %x, want %x", jsonRoot, wantRoot)
 	}
+}
+
+func TestHezeGenesisEdgeCases(t *testing.T) {
+	t.Run("shadow fork block overrides EL genesis block", func(t *testing.T) {
+		clConfig := newTestHezeConfig(t, "minimal")
+		elGenesis := newTestELGenesis()
+		testVals := newTestValidators(t, 16, 1)
+
+		shadowBlock := types.NewBlockWithHeader(&types.Header{
+			Number:     big.NewInt(42),
+			Time:       1700001234,
+			GasLimit:   60_000_000,
+			Difficulty: big.NewInt(0),
+			Extra:      []byte("shadow-fork"),
+		})
+		shadowHash := phase0.Hash32(shadowBlock.Hash())
+
+		if shadowHash == phase0.Hash32(elGenesis.ToBlock().Hash()) {
+			t.Fatal("shadow fork block hash unexpectedly matches EL genesis block hash")
+		}
+
+		builder := NewGenesisBuilder(elGenesis, clConfig)
+		builder.AddValidators(testVals)
+		builder.SetShadowForkBlock(shadowBlock)
+
+		versionedState, err := builder.BuildState()
+		if err != nil {
+			t.Fatalf("BuildState() with shadow fork block failed: %v", err)
+		}
+
+		state := versionedState.Heze
+		if state == nil {
+			t.Fatal("versionedState.Heze is nil")
+		}
+
+		if state.LatestBlockHash != shadowHash {
+			t.Errorf("LatestBlockHash = %x, want shadow fork hash %x", state.LatestBlockHash, shadowHash)
+		}
+
+		verifyHezeGenesisBidAndHeader(t, clConfig, state, shadowHash, shadowBlock.GasLimit())
+	})
+
+	t.Run("extra data exceeding 32 bytes returns error", func(t *testing.T) {
+		clConfig := newTestHezeConfig(t, "minimal")
+		elGenesis := newTestELGenesis()
+		elGenesis.ExtraData = bytes.Repeat([]byte{0xab}, 33)
+
+		builder := NewGenesisBuilder(elGenesis, clConfig)
+		builder.AddValidators(newTestValidators(t, 16, 0))
+
+		if _, err := builder.BuildState(); err == nil {
+			t.Fatal("expected error for extra data exceeding 32 bytes, got nil")
+		}
+	})
 }
