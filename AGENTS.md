@@ -9,7 +9,7 @@ CLI tool for generating Ethereum beacon chain genesis states from execution-laye
 - `beaconutils/`: Shared genesis helpers, including `GetDynSSZ(cfg)`
 - `eth1/`: Execution-layer genesis block loading and Eth1 data extraction
 - `validators/`: Validator deposit, mnemonic, and withdrawal credential generation
-- `cmd/`: CLI entry points (`eth-beacon-genesis`)
+- `cmd/`: CLI entry points (`cmd/eth-genesis-state-generator`)
 
 ## Build & CI Checks
 
