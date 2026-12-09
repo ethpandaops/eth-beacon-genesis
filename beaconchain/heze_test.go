@@ -249,14 +249,7 @@ func verifyHezeGenesisFields(
 	}
 
 	verifyHezeGenesisBidAndHeader(t, clConfig, state, genesisBlockHash, genesisBlock.GasLimit())
-
-	if state.ValidatorPQRegistrations == nil || len(state.ValidatorPQRegistrations) != 0 {
-		t.Errorf("ValidatorPQRegistrations = %#v, want non-nil empty slice", state.ValidatorPQRegistrations)
-	}
-
-	if state.BuilderPQRegistrations == nil || len(state.BuilderPQRegistrations) != 0 {
-		t.Errorf("BuilderPQRegistrations = %#v, want non-nil empty slice", state.BuilderPQRegistrations)
-	}
+	verifyHezeGenesisNonNilEmptySlices(t, state)
 
 	if len(state.Validators) != validatorCount {
 		t.Errorf("len(Validators) = %d, want %d", len(state.Validators), validatorCount)
@@ -295,6 +288,54 @@ func verifyHezeGenesisFields(
 
 	if uint64(len(state.PTCWindow[0])) != ptcSize {
 		t.Errorf("len(PTCWindow[0]) = %d, want %d", len(state.PTCWindow[0]), ptcSize)
+	}
+}
+
+func verifyHezeGenesisNonNilEmptySlices(t *testing.T, state *heze.BeaconState) {
+	t.Helper()
+
+	if state.HistoricalRoots == nil || len(state.HistoricalRoots) != 0 {
+		t.Errorf("HistoricalRoots = %#v, want non-nil empty slice", state.HistoricalRoots)
+	}
+
+	if state.HistoricalSummaries == nil || len(state.HistoricalSummaries) != 0 {
+		t.Errorf("HistoricalSummaries = %#v, want non-nil empty slice", state.HistoricalSummaries)
+	}
+
+	if state.PendingDeposits == nil || len(state.PendingDeposits) != 0 {
+		t.Errorf("PendingDeposits = %#v, want non-nil empty slice", state.PendingDeposits)
+	}
+
+	if state.PendingPartialWithdrawals == nil || len(state.PendingPartialWithdrawals) != 0 {
+		t.Errorf("PendingPartialWithdrawals = %#v, want non-nil empty slice", state.PendingPartialWithdrawals)
+	}
+
+	if state.PendingConsolidations == nil || len(state.PendingConsolidations) != 0 {
+		t.Errorf("PendingConsolidations = %#v, want non-nil empty slice", state.PendingConsolidations)
+	}
+
+	if state.BuilderPendingWithdrawals == nil || len(state.BuilderPendingWithdrawals) != 0 {
+		t.Errorf("BuilderPendingWithdrawals = %#v, want non-nil empty slice", state.BuilderPendingWithdrawals)
+	}
+
+	if state.PayloadExpectedWithdrawals == nil || len(state.PayloadExpectedWithdrawals) != 0 {
+		t.Errorf("PayloadExpectedWithdrawals = %#v, want non-nil empty slice", state.PayloadExpectedWithdrawals)
+	}
+
+	if state.ValidatorPQRegistrations == nil || len(state.ValidatorPQRegistrations) != 0 {
+		t.Errorf("ValidatorPQRegistrations = %#v, want non-nil empty slice", state.ValidatorPQRegistrations)
+	}
+
+	if state.BuilderPQRegistrations == nil || len(state.BuilderPQRegistrations) != 0 {
+		t.Errorf("BuilderPQRegistrations = %#v, want non-nil empty slice", state.BuilderPQRegistrations)
+	}
+
+	if state.LatestExecutionPayloadBid == nil {
+		t.Fatal("LatestExecutionPayloadBid is nil")
+	}
+
+	if state.LatestExecutionPayloadBid.BlobKZGCommitments == nil || len(state.LatestExecutionPayloadBid.BlobKZGCommitments) != 0 {
+		t.Errorf("LatestExecutionPayloadBid.BlobKZGCommitments = %#v, want non-nil empty slice", state.LatestExecutionPayloadBid.BlobKZGCommitments)
 	}
 }
 
@@ -564,4 +605,121 @@ func TestHezeGenesisEdgeCases(t *testing.T) {
 			t.Fatal("expected error for extra data exceeding 32 bytes, got nil")
 		}
 	})
+}
+
+func assertNoJSONNulls(t *testing.T, path string, value any) {
+	t.Helper()
+
+	if value == nil {
+		t.Errorf("JSON field %s is null, expected non-null value", path)
+		return
+	}
+
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, elem := range typed {
+			childPath := key
+			if path != "" {
+				childPath = path + "." + key
+			}
+
+			assertNoJSONNulls(t, childPath, elem)
+		}
+	case []any:
+		for i, elem := range typed {
+			assertNoJSONNulls(t, fmt.Sprintf("%s[%d]", path, i), elem)
+		}
+	}
+}
+
+func TestHezeGenesisJSONNoNullArrayFields(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		builderCount int
+	}{
+		{name: "with builders", builderCount: 2},
+		{name: "without builders", builderCount: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clConfig := newTestHezeConfig(t, "minimal")
+			elGenesis := newTestELGenesis()
+
+			builder := NewGenesisBuilder(elGenesis, clConfig)
+			builder.AddValidators(newTestValidators(t, 16, tc.builderCount))
+
+			versionedState, err := builder.BuildState()
+			if err != nil {
+				t.Fatalf("BuildState() failed: %v", err)
+			}
+
+			verifyHezeGenesisNonNilEmptySlices(t, versionedState.Heze)
+
+			if versionedState.Heze.Builders == nil {
+				t.Error("Builders is nil, want non-nil slice")
+			}
+
+			jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
+			if err != nil {
+				t.Fatalf("Serialize(JSON) failed: %v", err)
+			}
+
+			var decoded map[string]any
+			if err := json.Unmarshal(jsonBytes, &decoded); err != nil {
+				t.Fatalf("json.Unmarshal into map failed: %v", err)
+			}
+
+			assertNoJSONNulls(t, "", decoded)
+
+			expectedArrayKeys := []string{
+				"block_roots",
+				"state_roots",
+				"historical_roots",
+				"validators",
+				"balances",
+				"randao_mixes",
+				"slashings",
+				"previous_epoch_participation",
+				"current_epoch_participation",
+				"inactivity_scores",
+				"historical_summaries",
+				"pending_deposits",
+				"pending_partial_withdrawals",
+				"pending_consolidations",
+				"proposer_lookahead",
+				"builders",
+				"builder_pending_payments",
+				"builder_pending_withdrawals",
+				"payload_expected_withdrawals",
+				"ptc_window",
+				"validator_pq_registrations",
+				"builder_pq_registrations",
+			}
+
+			for _, key := range expectedArrayKeys {
+				val, ok := decoded[key]
+				if !ok {
+					t.Errorf("JSON state missing expected array key %q", key)
+					continue
+				}
+
+				if _, isSlice := val.([]any); !isSlice {
+					t.Errorf("JSON state field %q has type %T (%v), want JSON array", key, val, val)
+				}
+			}
+
+			bid, ok := decoded["latest_execution_payload_bid"].(map[string]any)
+			if !ok {
+				t.Fatalf("latest_execution_payload_bid has type %T, want JSON object", decoded["latest_execution_payload_bid"])
+			}
+
+			commitments, ok := bid["blob_kzg_commitments"]
+			if !ok {
+				t.Fatal("latest_execution_payload_bid missing blob_kzg_commitments")
+			}
+
+			if _, isSlice := commitments.([]any); !isSlice {
+				t.Errorf("latest_execution_payload_bid.blob_kzg_commitments has type %T (%v), want JSON array", commitments, commitments)
+			}
+		})
+	}
 }
