@@ -130,6 +130,12 @@ func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator
 	return clValidators, validatorsRoot
 }
 
+// ProgressiveValidatorList is a slice of consensus validators annotated as an SSZ
+// ProgressiveList[Validator] (EIP-7688 / EIP-7916) for Gloas and later forks.
+type ProgressiveValidatorList []*phase0.Validator
+
+var _ = sszutils.Annotate[ProgressiveValidatorList](`ssz-type:"progressive-list"`)
+
 // GetGenesisValidatorsProgressive converts input validators to consensus layer validators and computes
 // their SSZ ProgressiveList[Validator] hash tree root (EIP-7688 / EIP-7916) for Gloas and later forks.
 func GetGenesisValidatorsProgressive(cfg *beaconconfig.Config, vals []*validators.Validator) ([]*phase0.Validator, phase0.Root, error) {
@@ -138,28 +144,14 @@ func GetGenesisValidatorsProgressive(cfg *beaconconfig.Config, vals []*validator
 		return nil, phase0.Root{}, err
 	}
 
-	validatorsRoot, err := HashWithFastSSZHasher(func(hh sszutils.HashWalker) error {
-		idx := hh.StartTree(sszutils.TreeTypeProgressive)
+	dynSsz := GetDynSSZ(cfg)
 
-		for i, elem := range clValidators {
-			if err := elem.HashTreeRootWith(hh); err != nil {
-				return err
-			}
-
-			if (i+1)%256 == 0 {
-				hh.Collapse()
-			}
-		}
-
-		hh.MerkleizeProgressiveWithMixin(idx, uint64(len(clValidators)))
-
-		return nil
-	})
+	validatorsRoot, err := dynSsz.HashTreeRoot(ProgressiveValidatorList(clValidators))
 	if err != nil {
 		return nil, phase0.Root{}, err
 	}
 
-	return clValidators, validatorsRoot, nil
+	return clValidators, phase0.Root(validatorsRoot), nil
 }
 
 func GetGenesisBalances(cfg *beaconconfig.Config, vals []*validators.Validator) []phase0.Gwei {

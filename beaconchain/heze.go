@@ -10,8 +10,6 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
-	"github.com/ethpandaops/go-eth2-client/spec/deneb"
-	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -67,15 +65,7 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		syncCommitteeMaskBytes++
 	}
 
-	emptyExecutionRequests := &heze.ExecutionRequests{
-		Deposits:                 []*electra.DepositRequest{},
-		Withdrawals:              []*electra.WithdrawalRequest{},
-		Consolidations:           []*electra.ConsolidationRequest{},
-		BuilderDeposits:          []*gloas.BuilderDepositRequest{},
-		BuilderExits:             []*gloas.BuilderExitRequest{},
-		ValidatorPQRegistrations: []*heze.ValidatorPQRegistrationRequest{},
-		BuilderPQRegistrations:   []*heze.BuilderPQRegistrationRequest{},
-	}
+	emptyExecutionRequests := &heze.ExecutionRequests{}
 
 	executionRequestsRoot, err := b.dynSsz.HashTreeRoot(emptyExecutionRequests)
 	if err != nil {
@@ -83,24 +73,17 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBlockBody := &heze.BeaconBlockBody{
-		ProposerSlashings: []*phase0.ProposerSlashing{},
-		AttesterSlashings: []*gloas.AttesterSlashing{},
-		Attestations:      []*gloas.Attestation{},
-		VoluntaryExits:    []*phase0.SignedVoluntaryExit{},
 		SyncAggregate: &altair.SyncAggregate{
 			SyncCommitteeBits: make([]byte, syncCommitteeMaskBytes),
 		},
-		BLSToExecutionChanges: []*capella.SignedBLSToExecutionChange{},
 		SignedExecutionPayloadBid: &gloas.SignedExecutionPayloadBid{
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 				GasLimit:              genesisBlock.GasLimit(),
-				BlobKZGCommitments:    []deneb.KZGCommitment{},
 				ExecutionRequestsRoot: executionRequestsRoot,
 			},
 			Signature: phase0.BLSSignature(make([]byte, 96)),
 		},
-		PayloadAttestations:     []*gloas.PayloadAttestation{},
 		ParentExecutionRequests: emptyExecutionRequests,
 	}
 
@@ -165,7 +148,6 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		},
 		BlockRoots:                  make([]phase0.Root, blocksPerHistoricalRoot),
 		StateRoots:                  make([]phase0.Root, blocksPerHistoricalRoot),
-		HistoricalRoots:             []phase0.Root{},
 		JustificationBits:           make([]byte, 1),
 		PreviousJustifiedCheckpoint: &phase0.Checkpoint{},
 		CurrentJustifiedCheckpoint:  &phase0.Checkpoint{},
@@ -179,26 +161,18 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		InactivityScores:            make([]uint64, len(clValidators)),
 		CurrentSyncCommittee:        syncCommittee,
 		NextSyncCommittee:           syncCommittee,
-		HistoricalSummaries:         []*capella.HistoricalSummary{},
-		PendingDeposits:             []*electra.PendingDeposit{},
-		PendingPartialWithdrawals:   []*electra.PendingPartialWithdrawal{},
-		PendingConsolidations:       []*electra.PendingConsolidation{},
 		ProposerLookahead:           proposers,
 		Builders:                    clBuilders,
 		LatestExecutionPayloadBid: &gloas.ExecutionPayloadBid{
 			ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 			GasLimit:              genesisBlock.GasLimit(),
-			BlobKZGCommitments:    []deneb.KZGCommitment{},
 			ExecutionRequestsRoot: executionRequestsRoot,
 		},
 		ExecutionPayloadAvailability: beaconutils.MakeAllOnesBitvector(blocksPerHistoricalRoot),
 		BuilderPendingPayments:       emptyBuilderPendingPayments,
-		BuilderPendingWithdrawals:    []*gloas.BuilderPendingWithdrawal{},
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,
-		ValidatorPQRegistrations:     []*heze.ValidatorPQRegistration{},
-		BuilderPQRegistrations:       []*heze.BuilderPQRegistration{},
 	}
 
 	versionedState := &spec.VersionedBeaconState{

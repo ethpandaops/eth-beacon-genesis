@@ -2,13 +2,14 @@ package beaconutils
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"testing"
 
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	dynssz "github.com/pk910/dynamic-ssz"
 )
 
 func TestGetGenesisValidators(t *testing.T) {
@@ -203,8 +204,70 @@ func ptr(v uint64) *uint64 {
 	return &v
 }
 
-type progressiveValidatorsContainer struct {
-	Validators []*phase0.Validator `ssz-type:"progressive-list"`
+func sha256Pair(left, right [32]byte) [32]byte {
+	var buf [64]byte
+
+	copy(buf[:32], left[:])
+	copy(buf[32:], right[:])
+
+	return sha256.Sum256(buf[:])
+}
+
+// merkleizeChunks computes the binary SSZ Merkle root of chunks padded to limit (a power of two).
+func merkleizeChunks(chunks [][32]byte, limit int) [32]byte {
+	if limit <= 1 {
+		if len(chunks) == 0 {
+			return [32]byte{}
+		}
+
+		return chunks[0]
+	}
+
+	layer := make([][32]byte, limit)
+	copy(layer, chunks)
+
+	for len(layer) > 1 {
+		next := make([][32]byte, len(layer)/2)
+		for i := range next {
+			next[i] = sha256Pair(layer[2*i], layer[2*i+1])
+		}
+
+		layer = next
+	}
+
+	return layer[0]
+}
+
+// merkleizeProgressive computes the EIP-7916 progressive subtree root for chunks.
+func merkleizeProgressive(chunks [][32]byte, numLeaves int) [32]byte {
+	if len(chunks) == 0 {
+		return [32]byte{}
+	}
+
+	split := min(len(chunks), numLeaves)
+	left := merkleizeChunks(chunks[:split], numLeaves)
+	right := merkleizeProgressive(chunks[split:], numLeaves*4)
+
+	return sha256Pair(left, right)
+}
+
+func expectedProgressiveListRoot(t *testing.T, clVals []*phase0.Validator) phase0.Root {
+	t.Helper()
+
+	chunks := make([][32]byte, len(clVals))
+	for i, v := range clVals {
+		r, err := v.HashTreeRoot()
+		if err != nil {
+			t.Fatalf("validator[%d].HashTreeRoot failed: %v", i, err)
+		}
+
+		chunks[i] = r
+	}
+
+	var lenChunk [32]byte
+	binary.LittleEndian.PutUint64(lenChunk[:8], uint64(len(clVals)))
+
+	return phase0.Root(sha256Pair(merkleizeProgressive(chunks, 1), lenChunk))
 }
 
 func TestGetGenesisValidatorsProgressive(t *testing.T) {
@@ -216,7 +279,8 @@ func TestGetGenesisValidatorsProgressive(t *testing.T) {
 		"ELECTRA_FORK_EPOCH":            uint64(0),
 	})
 
-	ds := dynssz.NewDynSsz(cfg.GetSpecs())
+	// EIP-7916 empty ProgressiveList root: sha256(zero32 || uint64_le(0) + zero24).
+	const expectedEmptyProgressiveRootHex = "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
 
 	for _, count := range []int{0, 1, 2, 5, 32, 300} {
 		t.Run(fmt.Sprintf("count_%d", count), func(t *testing.T) {
@@ -245,15 +309,13 @@ func TestGetGenesisValidatorsProgressive(t *testing.T) {
 				t.Fatalf("len(clVals) = %d, want %d", len(clVals), count)
 			}
 
-			// A 1-field container has hash_tree_root == hash_tree_root(field_0), giving
-			// an independent dynssz cross-check of ProgressiveList[Validator] merkleization.
-			wantRoot, err := ds.HashTreeRoot(&progressiveValidatorsContainer{Validators: clVals})
-			if err != nil {
-				t.Fatalf("dynssz HashTreeRoot failed: %v", err)
+			wantRoot := expectedProgressiveListRoot(t, clVals)
+			if progRoot != wantRoot {
+				t.Errorf("progressive validators root mismatch: got %x, want %x", progRoot, wantRoot)
 			}
 
-			if progRoot != phase0.Root(wantRoot) {
-				t.Errorf("progressive validators root mismatch: got %x, want %x", progRoot, wantRoot)
+			if count == 0 && hex.EncodeToString(progRoot[:]) != expectedEmptyProgressiveRootHex {
+				t.Errorf("empty progressive root = %x, want %s", progRoot, expectedEmptyProgressiveRootHex)
 			}
 
 			_, legacyRoot := GetGenesisValidators(cfg, inputVals)
