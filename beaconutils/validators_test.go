@@ -2,7 +2,10 @@ package beaconutils
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
@@ -199,4 +202,137 @@ func TestGetGenesisBalances(t *testing.T) {
 // Helper function to create pointer to uint64
 func ptr(v uint64) *uint64 {
 	return &v
+}
+
+func sha256Pair(left, right [32]byte) [32]byte {
+	var buf [64]byte
+
+	copy(buf[:32], left[:])
+	copy(buf[32:], right[:])
+
+	return sha256.Sum256(buf[:])
+}
+
+// merkleizeChunks computes the binary SSZ Merkle root of chunks padded to limit (a power of two).
+func merkleizeChunks(chunks [][32]byte, limit int) [32]byte {
+	if limit <= 1 {
+		if len(chunks) == 0 {
+			return [32]byte{}
+		}
+
+		return chunks[0]
+	}
+
+	layer := make([][32]byte, limit)
+	copy(layer, chunks)
+
+	for len(layer) > 1 {
+		next := make([][32]byte, len(layer)/2)
+		for i := range next {
+			next[i] = sha256Pair(layer[2*i], layer[2*i+1])
+		}
+
+		layer = next
+	}
+
+	return layer[0]
+}
+
+// merkleizeProgressive computes the EIP-7916 progressive subtree root for chunks.
+func merkleizeProgressive(chunks [][32]byte, numLeaves int) [32]byte {
+	if len(chunks) == 0 {
+		return [32]byte{}
+	}
+
+	split := min(len(chunks), numLeaves)
+	left := merkleizeChunks(chunks[:split], numLeaves)
+	right := merkleizeProgressive(chunks[split:], numLeaves*4)
+
+	return sha256Pair(left, right)
+}
+
+func expectedProgressiveListRoot(t *testing.T, clVals []*phase0.Validator) phase0.Root {
+	t.Helper()
+
+	chunks := make([][32]byte, len(clVals))
+	for i, v := range clVals {
+		r, err := v.HashTreeRoot()
+		if err != nil {
+			t.Fatalf("validator[%d].HashTreeRoot failed: %v", i, err)
+		}
+
+		chunks[i] = r
+	}
+
+	var lenChunk [32]byte
+	binary.LittleEndian.PutUint64(lenChunk[:8], uint64(len(clVals)))
+
+	return phase0.Root(sha256Pair(merkleizeProgressive(chunks, 1), lenChunk))
+}
+
+func TestGetGenesisValidatorsProgressive(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]interface{}{
+		"MAX_EFFECTIVE_BALANCE":         uint64(32_000_000_000),
+		"MAX_EFFECTIVE_BALANCE_ELECTRA": uint64(2_048_000_000_000),
+		"FAR_FUTURE_EPOCH":              uint64(18446744073709551615),
+		"VALIDATOR_REGISTRY_LIMIT":      uint64(1099511627776),
+		"ELECTRA_FORK_EPOCH":            uint64(0),
+	})
+
+	// EIP-7916 empty ProgressiveList root: sha256(zero32 || uint64_le(0) + zero24).
+	const expectedEmptyProgressiveRootHex = "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+
+	for _, count := range []int{0, 1, 2, 5, 32, 300} {
+		t.Run(fmt.Sprintf("count_%d", count), func(t *testing.T) {
+			inputVals := make([]*validators.Validator, count)
+			for i := range count {
+				pk := makeBytes(48, byte(i+1))
+				pk[0] = byte(i >> 8)
+				pk[1] = byte(i)
+
+				creds := makeBytes(32, byte(i+1))
+				creds[0] = 0x02
+
+				inputVals[i] = &validators.Validator{
+					PublicKey:             phase0.BLSPubKey(pk),
+					WithdrawalCredentials: creds,
+					Balance:               ptr(uint64(32_000_000_000)),
+				}
+			}
+
+			clVals, progRoot, err := GetGenesisValidatorsProgressive(cfg, inputVals)
+			if err != nil {
+				t.Fatalf("GetGenesisValidatorsProgressive failed: %v", err)
+			}
+
+			if len(clVals) != count {
+				t.Fatalf("len(clVals) = %d, want %d", len(clVals), count)
+			}
+
+			wantRoot := expectedProgressiveListRoot(t, clVals)
+			if progRoot != wantRoot {
+				t.Errorf("progressive validators root mismatch: got %x, want %x", progRoot, wantRoot)
+			}
+
+			if count == 0 && hex.EncodeToString(progRoot[:]) != expectedEmptyProgressiveRootHex {
+				t.Errorf("empty progressive root = %x, want %s", progRoot, expectedEmptyProgressiveRootHex)
+			}
+
+			_, legacyRoot := GetGenesisValidators(cfg, inputVals)
+			if progRoot == legacyRoot {
+				t.Errorf("progressive root unexpectedly equals fixed-limit List root %x", progRoot)
+			}
+		})
+	}
+
+	t.Run("nil validator returns error", func(t *testing.T) {
+		vals, _, err := GetGenesisValidatorsProgressive(cfg, []*validators.Validator{nil})
+		if err == nil {
+			t.Fatal("expected error for nil validator, got nil")
+		}
+
+		if vals != nil {
+			t.Errorf("expected nil validators on error, got %d entries", len(vals))
+		}
+	})
 }

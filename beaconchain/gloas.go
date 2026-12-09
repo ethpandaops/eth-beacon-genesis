@@ -100,7 +100,12 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
-	clValidators, validatorsRoot := beaconutils.GetGenesisValidators(b.clConfig, genesisVals)
+
+	clValidators, validatorsRoot, err := beaconutils.GetGenesisValidatorsProgressive(b.clConfig, genesisVals)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get genesis validators: %w", err)
+	}
+
 	clBuilders := beaconutils.GetGenesisBuilders(b.clConfig, genesisBuilders)
 
 	syncCommittee, err := beaconutils.GetGenesisSyncCommittee(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash))

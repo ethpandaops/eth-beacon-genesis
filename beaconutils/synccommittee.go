@@ -21,6 +21,10 @@ func GetGenesisSyncCommittee(cfg *beaconconfig.Config, validators []*phase0.Vali
 		}
 	}
 
+	if len(activeIndices) == 0 {
+		return nil, fmt.Errorf("no active validators at genesis")
+	}
+
 	var committeeIndices []phase0.ValidatorIndex
 
 	if electraActivationEpoch, ok := cfg.GetUint("ELECTRA_FORK_EPOCH"); ok && electraActivationEpoch == 0 {
