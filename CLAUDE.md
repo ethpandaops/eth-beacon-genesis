@@ -31,5 +31,4 @@ make test
 ## Fork & PR Hygiene
 
 - Scope fork PRs strictly to the target fork files and wiring. Avoid editing unrelated historical fork builders unless required by a shared interface change.
-- Avoid unnecessary `[]T{}` empty-slice initializers where `nil` is SSZ-identical. JSON empty-array normalization belongs in `go-eth2-client` marshalers, not in genesis state construction.
 - Split mechanical cleanups, formatting sweeps, and unrelated refactors into separate PRs so fork diffs stay easy to review.
