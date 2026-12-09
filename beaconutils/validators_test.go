@@ -3,10 +3,12 @@ package beaconutils
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	dynssz "github.com/pk910/dynamic-ssz"
 )
 
 func TestGetGenesisValidators(t *testing.T) {
@@ -199,4 +201,76 @@ func TestGetGenesisBalances(t *testing.T) {
 // Helper function to create pointer to uint64
 func ptr(v uint64) *uint64 {
 	return &v
+}
+
+type progressiveValidatorsContainer struct {
+	Validators []*phase0.Validator `ssz-type:"progressive-list"`
+}
+
+func TestGetGenesisValidatorsProgressive(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]interface{}{
+		"MAX_EFFECTIVE_BALANCE":         uint64(32_000_000_000),
+		"MAX_EFFECTIVE_BALANCE_ELECTRA": uint64(2_048_000_000_000),
+		"FAR_FUTURE_EPOCH":              uint64(18446744073709551615),
+		"VALIDATOR_REGISTRY_LIMIT":      uint64(1099511627776),
+		"ELECTRA_FORK_EPOCH":            uint64(0),
+	})
+
+	ds := dynssz.NewDynSsz(cfg.GetSpecs())
+
+	for _, count := range []int{0, 1, 2, 5, 32, 300} {
+		t.Run(fmt.Sprintf("count_%d", count), func(t *testing.T) {
+			inputVals := make([]*validators.Validator, count)
+			for i := range count {
+				pk := makeBytes(48, byte(i+1))
+				pk[0] = byte(i >> 8)
+				pk[1] = byte(i)
+
+				creds := makeBytes(32, byte(i+1))
+				creds[0] = 0x02
+
+				inputVals[i] = &validators.Validator{
+					PublicKey:             phase0.BLSPubKey(pk),
+					WithdrawalCredentials: creds,
+					Balance:               ptr(uint64(32_000_000_000)),
+				}
+			}
+
+			clVals, progRoot, err := GetGenesisValidatorsProgressive(cfg, inputVals)
+			if err != nil {
+				t.Fatalf("GetGenesisValidatorsProgressive failed: %v", err)
+			}
+
+			if len(clVals) != count {
+				t.Fatalf("len(clVals) = %d, want %d", len(clVals), count)
+			}
+
+			// A 1-field container has hash_tree_root == hash_tree_root(field_0), giving
+			// an independent dynssz cross-check of ProgressiveList[Validator] merkleization.
+			wantRoot, err := ds.HashTreeRoot(&progressiveValidatorsContainer{Validators: clVals})
+			if err != nil {
+				t.Fatalf("dynssz HashTreeRoot failed: %v", err)
+			}
+
+			if progRoot != phase0.Root(wantRoot) {
+				t.Errorf("progressive validators root mismatch: got %x, want %x", progRoot, wantRoot)
+			}
+
+			_, legacyRoot := GetGenesisValidators(cfg, inputVals)
+			if progRoot == legacyRoot {
+				t.Errorf("progressive root unexpectedly equals fixed-limit List root %x", progRoot)
+			}
+		})
+	}
+
+	t.Run("nil validator returns error", func(t *testing.T) {
+		vals, _, err := GetGenesisValidatorsProgressive(cfg, []*validators.Validator{nil})
+		if err == nil {
+			t.Fatal("expected error for nil validator, got nil")
+		}
+
+		if vals != nil {
+			t.Errorf("expected nil validators on error, got %d entries", len(vals))
+		}
+	})
 }

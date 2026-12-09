@@ -10,6 +10,8 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
+	"github.com/ethpandaops/go-eth2-client/spec/deneb"
+	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
@@ -87,6 +89,7 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 				GasLimit:              genesisBlock.GasLimit(),
+				BlobKZGCommitments:    []deneb.KZGCommitment{},
 				ExecutionRequestsRoot: executionRequestsRoot,
 			},
 			Signature: phase0.BLSSignature(make([]byte, 96)),
@@ -100,7 +103,12 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
-	clValidators, validatorsRoot := beaconutils.GetGenesisValidators(b.clConfig, genesisVals)
+
+	clValidators, validatorsRoot, err := beaconutils.GetGenesisValidatorsProgressive(b.clConfig, genesisVals)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get genesis validators: %w", err)
+	}
+
 	clBuilders := beaconutils.GetGenesisBuilders(b.clConfig, genesisBuilders)
 
 	syncCommittee, err := beaconutils.GetGenesisSyncCommittee(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash))
@@ -148,12 +156,14 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		LatestBlockHeader: &phase0.BeaconBlockHeader{
 			BodyRoot: genesisBlockBodyRoot,
 		},
-		BlockRoots: make([]phase0.Root, blocksPerHistoricalRoot),
-		StateRoots: make([]phase0.Root, blocksPerHistoricalRoot),
+		BlockRoots:      make([]phase0.Root, blocksPerHistoricalRoot),
+		StateRoots:      make([]phase0.Root, blocksPerHistoricalRoot),
+		HistoricalRoots: []phase0.Root{},
 		ETH1Data: &phase0.ETH1Data{
 			DepositRoot: depositRoot,
 			BlockHash:   genesisBlockHash[:],
 		},
+		ETH1DataVotes:               []*phase0.ETH1Data{},
 		JustificationBits:           make([]byte, 1),
 		PreviousJustifiedCheckpoint: &phase0.Checkpoint{},
 		CurrentJustifiedCheckpoint:  &phase0.Checkpoint{},
@@ -167,15 +177,21 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		InactivityScores:            make([]uint64, len(clValidators)),
 		CurrentSyncCommittee:        syncCommittee,
 		NextSyncCommittee:           syncCommittee,
+		HistoricalSummaries:         []*capella.HistoricalSummary{},
+		PendingDeposits:             []*electra.PendingDeposit{},
+		PendingPartialWithdrawals:   []*electra.PendingPartialWithdrawal{},
+		PendingConsolidations:       []*electra.PendingConsolidation{},
 		ProposerLookahead:           proposers,
 		Builders:                    clBuilders,
 		LatestExecutionPayloadBid: &gloas.ExecutionPayloadBid{
 			ParentBlockHash:       phase0.Hash32(genesisBlockHash),
 			GasLimit:              genesisBlock.GasLimit(),
+			BlobKZGCommitments:    []deneb.KZGCommitment{},
 			ExecutionRequestsRoot: executionRequestsRoot,
 		},
 		ExecutionPayloadAvailability: beaconutils.MakeAllOnesBitvector(blocksPerHistoricalRoot),
 		BuilderPendingPayments:       emptyBuilderPendingPayments,
+		BuilderPendingWithdrawals:    []*gloas.BuilderPendingWithdrawal{},
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,

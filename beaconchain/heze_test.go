@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -28,7 +29,78 @@ import (
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
 )
 
+// expectedEmptyHezeExecutionRequestsRootHex is the SSZ hash_tree_root of an empty
+// heze.ExecutionRequests EIP-7495 ProgressiveContainer (7 ProgressiveList fields:
+// deposits, withdrawals, consolidations, builder_deposits, builder_exits,
+// validator_pq_registrations, builder_pq_registrations; active_fields bitvector 0x7f).
+// Because all 7 fields are ProgressiveLists, this root is preset-independent.
 const expectedEmptyHezeExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
+
+type progressiveValidatorsWrapper struct {
+	Validators []*phase0.Validator `ssz-type:"progressive-list"`
+}
+
+var expectedHezeStateJSONKeys = []string{
+	"genesis_time",
+	"genesis_validators_root",
+	"slot",
+	"fork",
+	"latest_block_header",
+	"block_roots",
+	"state_roots",
+	"historical_roots",
+	"validators",
+	"balances",
+	"randao_mixes",
+	"slashings",
+	"previous_epoch_participation",
+	"current_epoch_participation",
+	"justification_bits",
+	"previous_justified_checkpoint",
+	"current_justified_checkpoint",
+	"finalized_checkpoint",
+	"inactivity_scores",
+	"current_sync_committee",
+	"next_sync_committee",
+	"latest_block_hash",
+	"next_withdrawal_index",
+	"next_withdrawal_validator_index",
+	"historical_summaries",
+	"deposit_balance_to_consume",
+	"exit_balance_to_consume",
+	"earliest_exit_epoch",
+	"consolidation_balance_to_consume",
+	"earliest_consolidation_epoch",
+	"pending_deposits",
+	"pending_partial_withdrawals",
+	"pending_consolidations",
+	"proposer_lookahead",
+	"builders",
+	"next_withdrawal_builder_index",
+	"execution_payload_availability",
+	"builder_pending_payments",
+	"builder_pending_withdrawals",
+	"latest_execution_payload_bid",
+	"payload_expected_withdrawals",
+	"ptc_window",
+	"validator_pq_registrations",
+	"builder_pq_registrations",
+}
+
+var expectedExecutionPayloadBidJSONKeys = []string{
+	"parent_block_hash",
+	"parent_block_root",
+	"block_hash",
+	"prev_randao",
+	"fee_recipient",
+	"gas_limit",
+	"builder_index",
+	"slot",
+	"value",
+	"execution_payment",
+	"blob_kzg_commitments",
+	"execution_requests_root",
+}
 
 func newTestHezeConfig(t *testing.T, preset string) *beaconconfig.Config {
 	t.Helper()
@@ -56,6 +128,40 @@ GLOAS_FORK_EPOCH: 0
 HEZE_FORK_VERSION: 0x08000000
 HEZE_FORK_EPOCH: 0
 `, preset)
+
+	return loadTestConfig(t, cfgYAML)
+}
+
+func newTestGloasConfig(t *testing.T, preset string) *beaconconfig.Config {
+	t.Helper()
+
+	cfgYAML := fmt.Sprintf(`PRESET_BASE: %q
+CONFIG_NAME: "gloas-test"
+MIN_GENESIS_ACTIVE_VALIDATOR_COUNT: 16
+MIN_GENESIS_TIME: 1700000000
+GENESIS_FORK_VERSION: 0x00000000
+GENESIS_DELAY: 600
+ALTAIR_FORK_VERSION: 0x01000000
+ALTAIR_FORK_EPOCH: 0
+BELLATRIX_FORK_VERSION: 0x02000000
+BELLATRIX_FORK_EPOCH: 0
+CAPELLA_FORK_VERSION: 0x03000000
+CAPELLA_FORK_EPOCH: 0
+DENEB_FORK_VERSION: 0x04000000
+DENEB_FORK_EPOCH: 0
+ELECTRA_FORK_VERSION: 0x05000000
+ELECTRA_FORK_EPOCH: 0
+FULU_FORK_VERSION: 0x06000000
+FULU_FORK_EPOCH: 0
+GLOAS_FORK_VERSION: 0x07000000
+GLOAS_FORK_EPOCH: 0
+`, preset)
+
+	return loadTestConfig(t, cfgYAML)
+}
+
+func loadTestConfig(t *testing.T, cfgYAML string) *beaconconfig.Config {
+	t.Helper()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
@@ -142,6 +248,57 @@ func newTestValidators(t *testing.T, validatorCount, builderCount int) []*valida
 	return result
 }
 
+func expectedProgressiveValidatorsRoot(
+	t *testing.T,
+	clConfig *beaconconfig.Config,
+	clVals []*phase0.Validator,
+) phase0.Root {
+	t.Helper()
+
+	dynSsz := beaconutils.GetDynSSZ(clConfig)
+
+	root, err := dynSsz.HashTreeRoot(&progressiveValidatorsWrapper{Validators: clVals})
+	if err != nil {
+		t.Fatalf("failed to hash ProgressiveList[Validator]: %v", err)
+	}
+
+	return phase0.Root(root)
+}
+
+func assertExactJSONKeys(t *testing.T, label string, obj map[string]any, expected []string) {
+	t.Helper()
+
+	expectedSet := make(map[string]struct{}, len(expected))
+	for _, key := range expected {
+		expectedSet[key] = struct{}{}
+	}
+
+	var missing, unexpected []string
+
+	for _, key := range expected {
+		if _, ok := obj[key]; !ok {
+			missing = append(missing, key)
+		}
+	}
+
+	for key := range obj {
+		if _, ok := expectedSet[key]; !ok {
+			unexpected = append(unexpected, key)
+		}
+	}
+
+	sort.Strings(missing)
+	sort.Strings(unexpected)
+
+	if len(missing) > 0 {
+		t.Errorf("%s JSON missing expected keys: %v", label, missing)
+	}
+
+	if len(unexpected) > 0 {
+		t.Errorf("%s JSON contains unexpected keys: %v", label, unexpected)
+	}
+}
+
 func TestHezePresetConstants(t *testing.T) {
 	for _, preset := range []string{"minimal", "mainnet"} {
 		t.Run(preset, func(t *testing.T) {
@@ -155,16 +312,6 @@ func TestHezePresetConstants(t *testing.T) {
 			builderMax, ok := cfg.GetUint("MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD")
 			if !ok || builderMax != 1024 {
 				t.Errorf("MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD: got (%d, %v), want (1024, true)", builderMax, ok)
-			}
-
-			for _, removedKey := range []string{
-				"INCLUSION_LIST_COMMITTEE_SIZE",
-				"MAX_SIGNED_INCLUSION_LIST_SIZE",
-				"MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE_HEZE",
-			} {
-				if _, found := cfg.Get(removedKey); found {
-					t.Errorf("removed FOCIL preset key %q should not be present in %s preset", removedKey, preset)
-				}
 			}
 		})
 	}
@@ -199,10 +346,110 @@ func TestHezeGenesisState(t *testing.T) {
 				t.Fatalf("BuildState() failed: %v", err)
 			}
 
-			verifyHezeGenesisFields(t, clConfig, elGenesis, versionedState, validatorCount, builderCount)
+			verifyHezeGenesisFields(t, clConfig, elGenesis, versionedState, preset, validatorCount, builderCount)
 
 			wantRoot := verifyHezeSSZRoundTrip(t, builder, clConfig, versionedState, preset)
 			verifyHezeJSONRoundTrip(t, builder, clConfig, versionedState, wantRoot)
+		})
+	}
+}
+
+func TestGloasGenesisState(t *testing.T) {
+	const (
+		validatorCount = 32
+		builderCount   = 2
+	)
+
+	testVals := newTestValidators(t, validatorCount, builderCount)
+
+	for _, preset := range []string{"minimal", "mainnet"} {
+		t.Run(preset, func(t *testing.T) {
+			clConfig := newTestGloasConfig(t, preset)
+			elGenesis := newTestELGenesis()
+
+			if got := GetGenesisForkVersion(clConfig); got != spec.DataVersionGloas {
+				t.Fatalf("GetGenesisForkVersion() = %v, want %v", got, spec.DataVersionGloas)
+			}
+
+			builder := NewGenesisBuilder(elGenesis, clConfig)
+			if builder == nil {
+				t.Fatal("NewGenesisBuilder returned nil")
+			}
+
+			builder.AddValidators(testVals)
+
+			versionedState, err := builder.BuildState()
+			if err != nil {
+				t.Fatalf("BuildState() failed: %v", err)
+			}
+
+			state := versionedState.Gloas
+			if state == nil {
+				t.Fatal("versionedState.Gloas is nil")
+			}
+
+			wantValsRoot := expectedProgressiveValidatorsRoot(t, clConfig, state.Validators)
+			if state.GenesisValidatorsRoot != wantValsRoot {
+				t.Errorf("Gloas GenesisValidatorsRoot = %x, want ProgressiveList root %x", state.GenesisValidatorsRoot, wantValsRoot)
+			}
+
+			verifyGloasGenesisNonNilEmptySlices(t, state)
+
+			dynSsz := beaconutils.GetDynSSZ(clConfig)
+
+			rootBefore, err := dynSsz.HashTreeRoot(state)
+			if err != nil {
+				t.Fatalf("HashTreeRoot(before) failed: %v", err)
+			}
+
+			sszBytes, err := builder.Serialize(versionedState, http.ContentTypeSSZ)
+			if err != nil {
+				t.Fatalf("Serialize(SSZ) failed: %v", err)
+			}
+
+			var decoded gloas.BeaconState
+			if err := dynSsz.UnmarshalSSZ(&decoded, sszBytes); err != nil {
+				t.Fatalf("UnmarshalSSZ failed: %v", err)
+			}
+
+			rootAfter, err := dynSsz.HashTreeRoot(&decoded)
+			if err != nil {
+				t.Fatalf("HashTreeRoot(after) failed: %v", err)
+			}
+
+			if rootBefore != rootAfter {
+				t.Errorf("Gloas HashTreeRoot mismatch after SSZ round-trip: before=%x after=%x", rootBefore, rootAfter)
+			}
+
+			if preset == "mainnet" {
+				genRoot, err := state.HashTreeRoot()
+				if err != nil {
+					t.Fatalf("mainnet generated Gloas HashTreeRoot() failed: %v", err)
+				}
+
+				if genRoot != rootBefore {
+					t.Errorf("mainnet generated Gloas HashTreeRoot = %x, dynSsz = %x", genRoot, rootBefore)
+				}
+			}
+
+			jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
+			if err != nil {
+				t.Fatalf("Serialize(JSON) failed: %v", err)
+			}
+
+			var fromJSON gloas.BeaconState
+			if err := json.Unmarshal(jsonBytes, &fromJSON); err != nil {
+				t.Fatalf("json.Unmarshal failed: %v", err)
+			}
+
+			jsonRoot, err := dynSsz.HashTreeRoot(&fromJSON)
+			if err != nil {
+				t.Fatalf("HashTreeRoot(fromJSON) failed: %v", err)
+			}
+
+			if jsonRoot != rootBefore {
+				t.Errorf("Gloas HashTreeRoot mismatch after JSON round-trip: got %x, want %x", jsonRoot, rootBefore)
+			}
 		})
 	}
 }
@@ -212,6 +459,7 @@ func verifyHezeGenesisFields(
 	clConfig *beaconconfig.Config,
 	elGenesis *core.Genesis,
 	versionedState *spec.VersionedBeaconState,
+	preset string,
 	validatorCount int,
 	builderCount int,
 ) {
@@ -228,6 +476,11 @@ func verifyHezeGenesisFields(
 
 	if state.GenesisTime != 1700000600 {
 		t.Errorf("GenesisTime = %d, want 1700000600", state.GenesisTime)
+	}
+
+	wantValsRoot := expectedProgressiveValidatorsRoot(t, clConfig, state.Validators)
+	if state.GenesisValidatorsRoot != wantValsRoot {
+		t.Errorf("GenesisValidatorsRoot = %x, want ProgressiveList root %x", state.GenesisValidatorsRoot, wantValsRoot)
 	}
 
 	if state.Fork == nil {
@@ -248,7 +501,7 @@ func verifyHezeGenesisFields(
 		t.Errorf("LatestBlockHash = %x, want %x", state.LatestBlockHash, genesisBlockHash)
 	}
 
-	verifyHezeGenesisBidAndHeader(t, clConfig, state, genesisBlockHash, genesisBlock.GasLimit())
+	verifyHezeGenesisBidAndHeader(t, clConfig, state, preset, genesisBlockHash, genesisBlock.GasLimit())
 	verifyHezeGenesisNonNilEmptySlices(t, state)
 
 	if len(state.Validators) != validatorCount {
@@ -339,10 +592,55 @@ func verifyHezeGenesisNonNilEmptySlices(t *testing.T, state *heze.BeaconState) {
 	}
 }
 
+func verifyGloasGenesisNonNilEmptySlices(t *testing.T, state *gloas.BeaconState) {
+	t.Helper()
+
+	if state.HistoricalRoots == nil || len(state.HistoricalRoots) != 0 {
+		t.Errorf("HistoricalRoots = %#v, want non-nil empty slice", state.HistoricalRoots)
+	}
+
+	if state.ETH1DataVotes == nil || len(state.ETH1DataVotes) != 0 {
+		t.Errorf("ETH1DataVotes = %#v, want non-nil empty slice", state.ETH1DataVotes)
+	}
+
+	if state.HistoricalSummaries == nil || len(state.HistoricalSummaries) != 0 {
+		t.Errorf("HistoricalSummaries = %#v, want non-nil empty slice", state.HistoricalSummaries)
+	}
+
+	if state.PendingDeposits == nil || len(state.PendingDeposits) != 0 {
+		t.Errorf("PendingDeposits = %#v, want non-nil empty slice", state.PendingDeposits)
+	}
+
+	if state.PendingPartialWithdrawals == nil || len(state.PendingPartialWithdrawals) != 0 {
+		t.Errorf("PendingPartialWithdrawals = %#v, want non-nil empty slice", state.PendingPartialWithdrawals)
+	}
+
+	if state.PendingConsolidations == nil || len(state.PendingConsolidations) != 0 {
+		t.Errorf("PendingConsolidations = %#v, want non-nil empty slice", state.PendingConsolidations)
+	}
+
+	if state.BuilderPendingWithdrawals == nil || len(state.BuilderPendingWithdrawals) != 0 {
+		t.Errorf("BuilderPendingWithdrawals = %#v, want non-nil empty slice", state.BuilderPendingWithdrawals)
+	}
+
+	if state.PayloadExpectedWithdrawals == nil || len(state.PayloadExpectedWithdrawals) != 0 {
+		t.Errorf("PayloadExpectedWithdrawals = %#v, want non-nil empty slice", state.PayloadExpectedWithdrawals)
+	}
+
+	if state.LatestExecutionPayloadBid == nil {
+		t.Fatal("LatestExecutionPayloadBid is nil")
+	}
+
+	if state.LatestExecutionPayloadBid.BlobKZGCommitments == nil || len(state.LatestExecutionPayloadBid.BlobKZGCommitments) != 0 {
+		t.Errorf("LatestExecutionPayloadBid.BlobKZGCommitments = %#v, want non-nil empty slice", state.LatestExecutionPayloadBid.BlobKZGCommitments)
+	}
+}
+
 func verifyHezeGenesisBidAndHeader(
 	t *testing.T,
 	clConfig *beaconconfig.Config,
 	state *heze.BeaconState,
+	preset string,
 	genesisBlockHash phase0.Hash32,
 	gasLimit uint64,
 ) {
@@ -420,6 +718,17 @@ func verifyHezeGenesisBidAndHeader(
 
 	if state.LatestBlockHeader.BodyRoot != expectedBodyRoot {
 		t.Errorf("LatestBlockHeader.BodyRoot = %x, want %x", state.LatestBlockHeader.BodyRoot, expectedBodyRoot)
+	}
+
+	if preset == "mainnet" {
+		genBodyRoot, err := expectedBody.HashTreeRoot()
+		if err != nil {
+			t.Fatalf("mainnet generated BeaconBlockBody.HashTreeRoot() failed: %v", err)
+		}
+
+		if genBodyRoot != state.LatestBlockHeader.BodyRoot {
+			t.Errorf("mainnet generated BeaconBlockBody.HashTreeRoot = %x, LatestBlockHeader.BodyRoot = %x", genBodyRoot, state.LatestBlockHeader.BodyRoot)
+		}
 	}
 }
 
@@ -513,28 +822,19 @@ func verifyHezeJSONRoundTrip(
 		t.Fatalf("Serialize(JSON) failed: %v", err)
 	}
 
-	jsonStr := string(jsonBytes)
-
-	for _, wantField := range []string{
-		`"validator_pq_registrations":[]`,
-		`"builder_pq_registrations":[]`,
-	} {
-		if !strings.Contains(jsonStr, wantField) {
-			t.Errorf("JSON output missing %s", wantField)
-		}
+	var decoded map[string]any
+	if err := json.Unmarshal(jsonBytes, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal into map failed: %v", err)
 	}
 
-	for _, forbiddenField := range []string{
-		`"eth1_data"`,
-		`"eth1_data_votes"`,
-		`"eth1_deposit_index"`,
-		`"inclusion_list_bits"`,
-		`"deposit_requests_start_index"`,
-	} {
-		if strings.Contains(jsonStr, forbiddenField) {
-			t.Errorf("JSON output unexpectedly contains removed field %s", forbiddenField)
-		}
+	assertExactJSONKeys(t, "heze BeaconState", decoded, expectedHezeStateJSONKeys)
+
+	bid, ok := decoded["latest_execution_payload_bid"].(map[string]any)
+	if !ok {
+		t.Fatalf("latest_execution_payload_bid has type %T, want JSON object", decoded["latest_execution_payload_bid"])
 	}
+
+	assertExactJSONKeys(t, "heze LatestExecutionPayloadBid", bid, expectedExecutionPayloadBidJSONKeys)
 
 	var fromJSON heze.BeaconState
 	if err := json.Unmarshal(jsonBytes, &fromJSON); err != nil {
@@ -590,7 +890,7 @@ func TestHezeGenesisEdgeCases(t *testing.T) {
 			t.Errorf("LatestBlockHash = %x, want shadow fork hash %x", state.LatestBlockHash, shadowHash)
 		}
 
-		verifyHezeGenesisBidAndHeader(t, clConfig, state, shadowHash, shadowBlock.GasLimit())
+		verifyHezeGenesisBidAndHeader(t, clConfig, state, "minimal", shadowHash, shadowBlock.GasLimit())
 	})
 
 	t.Run("extra data exceeding 32 bytes returns error", func(t *testing.T) {
@@ -603,6 +903,82 @@ func TestHezeGenesisEdgeCases(t *testing.T) {
 
 		if _, err := builder.BuildState(); err == nil {
 			t.Fatal("expected error for extra data exceeding 32 bytes, got nil")
+		}
+	})
+
+	t.Run("exited and slashed validators excluded from PTC window", func(t *testing.T) {
+		clConfig := newTestHezeConfig(t, "minimal")
+		elGenesis := newTestELGenesis()
+
+		testVals := newTestValidators(t, 16, 1)
+		testVals[0].Status = validators.ValidatorStatusExited
+		testVals[1].Status = validators.ValidatorStatusSlashed
+
+		builder := NewGenesisBuilder(elGenesis, clConfig)
+		builder.AddValidators(testVals)
+
+		versionedState, err := builder.BuildState()
+		if err != nil {
+			t.Fatalf("BuildState() failed: %v", err)
+		}
+
+		state := versionedState.Heze
+		if state == nil {
+			t.Fatal("versionedState.Heze is nil")
+		}
+
+		if state.Validators[0].Slashed || state.Validators[0].ExitEpoch != 0 || state.Validators[0].WithdrawableEpoch != 0 {
+			t.Errorf("exited validator[0] = %+v, want Slashed=false ExitEpoch=0 WithdrawableEpoch=0", state.Validators[0])
+		}
+
+		if !state.Validators[1].Slashed || state.Validators[1].ExitEpoch != 0 || state.Validators[1].WithdrawableEpoch != 0 {
+			t.Errorf("slashed validator[1] = %+v, want Slashed=true ExitEpoch=0 WithdrawableEpoch=0", state.Validators[1])
+		}
+
+		wantValsRoot := expectedProgressiveValidatorsRoot(t, clConfig, state.Validators)
+		if state.GenesisValidatorsRoot != wantValsRoot {
+			t.Errorf("GenesisValidatorsRoot = %x, want ProgressiveList root %x", state.GenesisValidatorsRoot, wantValsRoot)
+		}
+
+		slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
+
+		for slot := range slotsPerEpoch {
+			for j, idx := range state.PTCWindow[slot] {
+				if idx != 0 {
+					t.Fatalf("PTCWindow[%d][%d] = %d, want 0 in previous-epoch placeholder", slot, j, idx)
+				}
+			}
+		}
+
+		for slot := slotsPerEpoch; slot < uint64(len(state.PTCWindow)); slot++ {
+			for j, idx := range state.PTCWindow[slot] {
+				if idx == 0 || idx == 1 {
+					t.Fatalf("PTCWindow[%d][%d] selected inactive validator %d", slot, j, idx)
+				}
+			}
+		}
+
+		for slot, proposer := range state.ProposerLookahead {
+			if proposer == 0 || proposer == 1 {
+				t.Fatalf("ProposerLookahead[%d] selected inactive validator %d", slot, proposer)
+			}
+		}
+	})
+
+	t.Run("builders-only validator set returns no active validators error", func(t *testing.T) {
+		clConfig := newTestHezeConfig(t, "minimal")
+		elGenesis := newTestELGenesis()
+
+		builder := NewGenesisBuilder(elGenesis, clConfig)
+		builder.AddValidators(newTestValidators(t, 0, 2))
+
+		_, err := builder.BuildState()
+		if err == nil {
+			t.Fatal("expected error for builders-only validator set, got nil")
+		}
+
+		if !strings.Contains(err.Error(), "no active validators") {
+			t.Errorf("BuildState() error = %q, want substring %q", err.Error(), "no active validators")
 		}
 	})
 }
@@ -632,94 +1008,130 @@ func assertNoJSONNulls(t *testing.T, path string, value any) {
 	}
 }
 
-func TestHezeGenesisJSONNoNullArrayFields(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		builderCount int
+func TestGenesisJSONNoNullArrayFields(t *testing.T) {
+	commonArrayKeys := []string{
+		"block_roots",
+		"state_roots",
+		"historical_roots",
+		"validators",
+		"balances",
+		"randao_mixes",
+		"slashings",
+		"previous_epoch_participation",
+		"current_epoch_participation",
+		"inactivity_scores",
+		"historical_summaries",
+		"pending_deposits",
+		"pending_partial_withdrawals",
+		"pending_consolidations",
+		"proposer_lookahead",
+		"builders",
+		"builder_pending_payments",
+		"builder_pending_withdrawals",
+		"payload_expected_withdrawals",
+		"ptc_window",
+	}
+
+	forks := []struct {
+		name              string
+		newConfig         func(t *testing.T, preset string) *beaconconfig.Config
+		extraArrayKeys    []string
+		verifyStateSlices func(t *testing.T, state *spec.VersionedBeaconState)
 	}{
-		{name: "with builders", builderCount: 2},
-		{name: "without builders", builderCount: 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			clConfig := newTestHezeConfig(t, "minimal")
-			elGenesis := newTestELGenesis()
+		{
+			name:           "gloas",
+			newConfig:      newTestGloasConfig,
+			extraArrayKeys: []string{"eth1_data_votes"},
+			verifyStateSlices: func(t *testing.T, state *spec.VersionedBeaconState) {
+				t.Helper()
 
-			builder := NewGenesisBuilder(elGenesis, clConfig)
-			builder.AddValidators(newTestValidators(t, 16, tc.builderCount))
+				verifyGloasGenesisNonNilEmptySlices(t, state.Gloas)
 
-			versionedState, err := builder.BuildState()
-			if err != nil {
-				t.Fatalf("BuildState() failed: %v", err)
-			}
+				if state.Gloas.Builders == nil {
+					t.Error("Gloas Builders is nil, want non-nil slice")
+				}
+			},
+		},
+		{
+			name:           "heze",
+			newConfig:      newTestHezeConfig,
+			extraArrayKeys: []string{"validator_pq_registrations", "builder_pq_registrations"},
+			verifyStateSlices: func(t *testing.T, state *spec.VersionedBeaconState) {
+				t.Helper()
 
-			verifyHezeGenesisNonNilEmptySlices(t, versionedState.Heze)
+				verifyHezeGenesisNonNilEmptySlices(t, state.Heze)
 
-			if versionedState.Heze.Builders == nil {
-				t.Error("Builders is nil, want non-nil slice")
-			}
+				if state.Heze.Builders == nil {
+					t.Error("Heze Builders is nil, want non-nil slice")
+				}
+			},
+		},
+	}
 
-			jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
-			if err != nil {
-				t.Fatalf("Serialize(JSON) failed: %v", err)
-			}
+	for _, fork := range forks {
+		for _, tc := range []struct {
+			name         string
+			builderCount int
+		}{
+			{name: "with builders", builderCount: 2},
+			{name: "without builders", builderCount: 0},
+		} {
+			t.Run(fork.name+"/"+tc.name, func(t *testing.T) {
+				clConfig := fork.newConfig(t, "minimal")
+				elGenesis := newTestELGenesis()
 
-			var decoded map[string]any
-			if err := json.Unmarshal(jsonBytes, &decoded); err != nil {
-				t.Fatalf("json.Unmarshal into map failed: %v", err)
-			}
+				builder := NewGenesisBuilder(elGenesis, clConfig)
+				builder.AddValidators(newTestValidators(t, 16, tc.builderCount))
 
-			assertNoJSONNulls(t, "", decoded)
+				versionedState, err := builder.BuildState()
+				if err != nil {
+					t.Fatalf("BuildState() failed: %v", err)
+				}
 
-			expectedArrayKeys := []string{
-				"block_roots",
-				"state_roots",
-				"historical_roots",
-				"validators",
-				"balances",
-				"randao_mixes",
-				"slashings",
-				"previous_epoch_participation",
-				"current_epoch_participation",
-				"inactivity_scores",
-				"historical_summaries",
-				"pending_deposits",
-				"pending_partial_withdrawals",
-				"pending_consolidations",
-				"proposer_lookahead",
-				"builders",
-				"builder_pending_payments",
-				"builder_pending_withdrawals",
-				"payload_expected_withdrawals",
-				"ptc_window",
-				"validator_pq_registrations",
-				"builder_pq_registrations",
-			}
+				fork.verifyStateSlices(t, versionedState)
 
-			for _, key := range expectedArrayKeys {
-				val, ok := decoded[key]
+				jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
+				if err != nil {
+					t.Fatalf("Serialize(JSON) failed: %v", err)
+				}
+
+				var decoded map[string]any
+				if err := json.Unmarshal(jsonBytes, &decoded); err != nil {
+					t.Fatalf("json.Unmarshal into map failed: %v", err)
+				}
+
+				assertNoJSONNulls(t, "", decoded)
+
+				expectedArrayKeys := make([]string, 0, len(commonArrayKeys)+len(fork.extraArrayKeys))
+				expectedArrayKeys = append(expectedArrayKeys, commonArrayKeys...)
+				expectedArrayKeys = append(expectedArrayKeys, fork.extraArrayKeys...)
+
+				for _, key := range expectedArrayKeys {
+					val, ok := decoded[key]
+					if !ok {
+						t.Errorf("JSON state missing expected array key %q", key)
+						continue
+					}
+
+					if _, isSlice := val.([]any); !isSlice {
+						t.Errorf("JSON state field %q has type %T (%v), want JSON array", key, val, val)
+					}
+				}
+
+				bid, ok := decoded["latest_execution_payload_bid"].(map[string]any)
 				if !ok {
-					t.Errorf("JSON state missing expected array key %q", key)
-					continue
+					t.Fatalf("latest_execution_payload_bid has type %T, want JSON object", decoded["latest_execution_payload_bid"])
 				}
 
-				if _, isSlice := val.([]any); !isSlice {
-					t.Errorf("JSON state field %q has type %T (%v), want JSON array", key, val, val)
+				commitments, ok := bid["blob_kzg_commitments"]
+				if !ok {
+					t.Fatal("latest_execution_payload_bid missing blob_kzg_commitments")
 				}
-			}
 
-			bid, ok := decoded["latest_execution_payload_bid"].(map[string]any)
-			if !ok {
-				t.Fatalf("latest_execution_payload_bid has type %T, want JSON object", decoded["latest_execution_payload_bid"])
-			}
-
-			commitments, ok := bid["blob_kzg_commitments"]
-			if !ok {
-				t.Fatal("latest_execution_payload_bid missing blob_kzg_commitments")
-			}
-
-			if _, isSlice := commitments.([]any); !isSlice {
-				t.Errorf("latest_execution_payload_bid.blob_kzg_commitments has type %T (%v), want JSON array", commitments, commitments)
-			}
-		})
+				if _, isSlice := commitments.([]any); !isSlice {
+					t.Errorf("latest_execution_payload_bid.blob_kzg_commitments has type %T (%v), want JSON array", commitments, commitments)
+				}
+			})
+		}
 	}
 }

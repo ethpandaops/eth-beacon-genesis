@@ -1,6 +1,8 @@
 package beaconutils
 
 import (
+	"fmt"
+
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -37,7 +39,7 @@ func SeparateBuildersFromValidators(vals []*validators.Validator) (builders, val
 	return builders, validatorList
 }
 
-func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator) ([]*phase0.Validator, phase0.Root) {
+func buildGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator) ([]*phase0.Validator, error) {
 	// Process activations
 	maxEffectiveBalance := phase0.Gwei(cfg.GetUintDefault("MAX_EFFECTIVE_BALANCE", 32_000_000_000))
 	maxEffectiveBalanceElectra := phase0.Gwei(cfg.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000))
@@ -53,7 +55,7 @@ func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator
 		val := vals[i]
 
 		if val == nil {
-			return nil, phase0.Root{}
+			return nil, fmt.Errorf("validator at index %d is nil", i)
 		}
 
 		effectiveBalance := phase0.Gwei(0)
@@ -99,6 +101,15 @@ func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator
 		clValidators = append(clValidators, validator)
 	}
 
+	return clValidators, nil
+}
+
+func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator) ([]*phase0.Validator, phase0.Root) {
+	clValidators, err := buildGenesisValidators(cfg, vals)
+	if err != nil {
+		return nil, phase0.Root{}
+	}
+
 	maxValidators := cfg.GetUintDefault("VALIDATOR_REGISTRY_LIMIT", 1099511627776)
 
 	validatorsRoot, err := HashWithFastSSZHasher(func(hh sszutils.HashWalker) error {
@@ -117,6 +128,38 @@ func GetGenesisValidators(cfg *beaconconfig.Config, vals []*validators.Validator
 	}
 
 	return clValidators, validatorsRoot
+}
+
+// GetGenesisValidatorsProgressive converts input validators to consensus layer validators and computes
+// their SSZ ProgressiveList[Validator] hash tree root (EIP-7688 / EIP-7916) for Gloas and later forks.
+func GetGenesisValidatorsProgressive(cfg *beaconconfig.Config, vals []*validators.Validator) ([]*phase0.Validator, phase0.Root, error) {
+	clValidators, err := buildGenesisValidators(cfg, vals)
+	if err != nil {
+		return nil, phase0.Root{}, err
+	}
+
+	validatorsRoot, err := HashWithFastSSZHasher(func(hh sszutils.HashWalker) error {
+		idx := hh.StartTree(sszutils.TreeTypeProgressive)
+
+		for i, elem := range clValidators {
+			if err := elem.HashTreeRootWith(hh); err != nil {
+				return err
+			}
+
+			if (i+1)%256 == 0 {
+				hh.Collapse()
+			}
+		}
+
+		hh.MerkleizeProgressiveWithMixin(idx, uint64(len(clValidators)))
+
+		return nil
+	})
+	if err != nil {
+		return nil, phase0.Root{}, err
+	}
+
+	return clValidators, validatorsRoot, nil
 }
 
 func GetGenesisBalances(cfg *beaconconfig.Config, vals []*validators.Validator) []phase0.Gwei {
