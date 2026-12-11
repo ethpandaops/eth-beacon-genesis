@@ -12,9 +12,19 @@ const (
 	ValidatorStatusExited
 )
 
+const (
+	// XMSSPubkeySize is the length of a leanXMSS public key: the root of its tree and
+	// its public parameter, 18 bytes each.
+	XMSSPubkeySize = 36
+	// VRFRootSize is the length of the root of a VRF tree.
+	VRFRootSize = 36
+)
+
+// PQKeyMaterial holds the post-quantum keys of a validator or builder. Builders have
+// no VRF root.
 type PQKeyMaterial struct {
-	XMSSPublicKey [32]byte
-	VRFRoot       [32]byte
+	XMSSPublicKey [XMSSPubkeySize]byte
+	VRFRoot       [VRFRootSize]byte
 }
 
 type Validator struct {

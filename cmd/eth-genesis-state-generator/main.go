@@ -70,11 +70,19 @@ var (
 
 	xmssPubkeyCacheFlag = &cli.StringFlag{
 		Name:  "xmss-pubkey-cache",
-		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>-<chain id>-<role>.bin file per mnemonic, 64 bytes per key index)",
+		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>-<chain id>-<role>.bin file per mnemonic, 72 bytes per key index, as eth2-val-tools pq-keys writes them)",
 	}
 	xmssPubkeyURLFlag = &cli.StringFlag{
 		Name:  "xmss-pubkey-url",
 		Usage: "Base URL to fetch precomputed leanXMSS public keys and VRF roots from (same file layout as the cache directory, fetched with a range request)",
+	}
+	xmssLeavesFlag = &cli.StringFlag{
+		Name:  "xmss-leaves",
+		Usage: "Leaves the leanXMSS keys of the network are built over: first:last, both included, or full. A key over another range is another key. Needed to derive keys that are not precomputed, and checked against the ranges of precomputed key files",
+	}
+	vrfSlotsFlag = &cli.StringFlag{
+		Name:  "vrf-slots",
+		Usage: "Slots the VRF keys of the validators of the network are built over: first:last, both included, or full. A key over another range has another root. Needed to derive VRF roots that are not precomputed, and checked against the ranges of precomputed key files",
 	}
 
 	quietFlag = &cli.BoolFlag{
@@ -95,7 +103,7 @@ var (
 					eth1ConfigFlag, configFlag, mnemonicsFileFlag, validatorsFileFlag,
 					shadowForkBlockFlag, shadowForkRPCFlag, stateOutputFlag, jsonOutputFlag,
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
-					xmssPubkeyCacheFlag, xmssPubkeyURLFlag,
+					xmssPubkeyCacheFlag, xmssPubkeyURLFlag, xmssLeavesFlag, vrfSlotsFlag,
 					quietFlag,
 				},
 				Action:    runDevnet,
@@ -173,7 +181,15 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 			ChainID:  chainID,
 		}
 
-		logrus.Infof("genesis fork is pq, deriving leanXMSS keys and VRF roots for mnemonic validators")
+		if xmssPubkeys.XMSSLeaves, err = parsePQRangeFlag(cmd, xmssLeavesFlag.Name); err != nil {
+			return err
+		}
+
+		if xmssPubkeys.VRFSlots, err = parsePQRangeFlag(cmd, vrfSlotsFlag.Name); err != nil {
+			return err
+		}
+
+		logrus.Infof("genesis fork is pq, loading leanXMSS keys and VRF roots for mnemonic validators")
 	}
 
 	var clValidators []*validators.Validator
@@ -226,7 +242,7 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		pubkeyMap[val.PublicKey] = true
 	}
 
-	xmssPubkeyMap := make(map[[32]byte]bool)
+	xmssPubkeyMap := make(map[[validators.XMSSPubkeySize]byte]bool, len(clValidators))
 	pqKeyCount := 0
 
 	for idx, val := range clValidators {
@@ -234,7 +250,7 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 			continue
 		}
 
-		if val.PQKeys.XMSSPublicKey == [32]byte{} {
+		if val.PQKeys.XMSSPublicKey == [validators.XMSSPubkeySize]byte{} {
 			return fmt.Errorf("zero xmss public key in validator set at index %d", idx)
 		}
 
@@ -343,4 +359,18 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	return nil
+}
+
+// parsePQRangeFlag parses a range flag, nil if it is not set.
+func parsePQRangeFlag(cmd *cli.Command, name string) (*validators.PQRange, error) {
+	if !cmd.IsSet(name) {
+		return nil, nil
+	}
+
+	r, err := validators.ParsePQRange(cmd.String(name))
+	if err != nil {
+		return nil, fmt.Errorf("bad --%s: %w", name, err)
+	}
+
+	return &r, nil
 }
