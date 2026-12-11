@@ -8,6 +8,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethpandaops/go-eth2-client/http"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli/v3"
@@ -67,6 +68,23 @@ var (
 		Usage: "Path to write the validator mapping (state index ranges to source key ranges) in YAML format",
 	}
 
+	xmssPubkeyCacheFlag = &cli.StringFlag{
+		Name:  "xmss-pubkey-cache",
+		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>-<chain id>-<role>.bin file per mnemonic, 72 bytes per key index, as eth2-val-tools pq-keys writes them)",
+	}
+	xmssPubkeyURLFlag = &cli.StringFlag{
+		Name:  "xmss-pubkey-url",
+		Usage: "Base URL to fetch precomputed leanXMSS public keys and VRF roots from (same file layout as the cache directory, fetched with a range request)",
+	}
+	xmssLeavesFlag = &cli.StringFlag{
+		Name:  "xmss-leaves",
+		Usage: "Leaves the leanXMSS keys of the network are built over: first:last, both included, or full. A key over another range is another key. Needed to derive keys that are not precomputed, and checked against the ranges of precomputed key files",
+	}
+	vrfSlotsFlag = &cli.StringFlag{
+		Name:  "vrf-slots",
+		Usage: "Slots the VRF keys of the validators of the network are built over: first:last, both included, or full. A key over another range has another root. Needed to derive VRF roots that are not precomputed, and checked against the ranges of precomputed key files",
+	}
+
 	quietFlag = &cli.BoolFlag{
 		Name:    "quiet",
 		Aliases: []string{"q"},
@@ -85,6 +103,7 @@ var (
 					eth1ConfigFlag, configFlag, mnemonicsFileFlag, validatorsFileFlag,
 					shadowForkBlockFlag, shadowForkRPCFlag, stateOutputFlag, jsonOutputFlag,
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
+					xmssPubkeyCacheFlag, xmssPubkeyURLFlag, xmssLeavesFlag, vrfSlotsFlag,
 					quietFlag,
 				},
 				Action:    runDevnet,
@@ -147,10 +166,36 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	logrus.Infof("loaded consensus config. genesis fork version: 0x%x", clConfig.GetBytesDefault("GENESIS_FORK_VERSION", []byte{}))
 
+	var xmssPubkeys *validators.XMSSPubkeySource
+
+	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == spec.DataVersionPQ
+	if withPQKeys {
+		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
+		if !ok {
+			return fmt.Errorf("DEPOSIT_CHAIN_ID is missing from the consensus config")
+		}
+
+		xmssPubkeys = &validators.XMSSPubkeySource{
+			CacheDir: cmd.String(xmssPubkeyCacheFlag.Name),
+			URL:      cmd.String(xmssPubkeyURLFlag.Name),
+			ChainID:  chainID,
+		}
+
+		if xmssPubkeys.XMSSLeaves, err = parsePQRangeFlag(cmd, xmssLeavesFlag.Name); err != nil {
+			return err
+		}
+
+		if xmssPubkeys.VRFSlots, err = parsePQRangeFlag(cmd, vrfSlotsFlag.Name); err != nil {
+			return err
+		}
+
+		logrus.Infof("genesis fork is pq, loading leanXMSS keys and VRF roots for mnemonic validators")
+	}
+
 	var clValidators []*validators.Validator
 
 	if mnemonicsFile != "" {
-		vals, err2 := validators.GenerateValidatorsByMnemonic(mnemonicsFile)
+		vals, err2 := validators.GenerateValidatorsByMnemonic(mnemonicsFile, xmssPubkeys)
 		if err2 != nil {
 			return fmt.Errorf("failed to load validators from mnemonics file: %w", err2)
 		}
@@ -195,6 +240,30 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 
 		pubkeyMap[val.PublicKey] = true
+	}
+
+	xmssPubkeyMap := make(map[[validators.XMSSPubkeySize]byte]bool, len(clValidators))
+	pqKeyCount := 0
+
+	for idx, val := range clValidators {
+		if val.PQKeys == nil {
+			continue
+		}
+
+		if val.PQKeys.XMSSPublicKey == [validators.XMSSPubkeySize]byte{} {
+			return fmt.Errorf("zero xmss public key in validator set at index %d", idx)
+		}
+
+		if xmssPubkeyMap[val.PQKeys.XMSSPublicKey] {
+			return fmt.Errorf("duplicate xmss public key in validator set: 0x%x at index %d", val.PQKeys.XMSSPublicKey, idx)
+		}
+
+		xmssPubkeyMap[val.PQKeys.XMSSPublicKey] = true
+		pqKeyCount++
+	}
+
+	if withPQKeys {
+		logrus.Infof("%d of %d validators have post-quantum keys", pqKeyCount, len(clValidators))
 	}
 
 	logrus.Infof("loaded %d validators. total balance: %d ETH", len(clValidators), totalBalance/1_000_000_000)
@@ -290,4 +359,18 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	return nil
+}
+
+// parsePQRangeFlag parses a range flag, nil if it is not set.
+func parsePQRangeFlag(cmd *cli.Command, name string) (*validators.PQRange, error) {
+	if !cmd.IsSet(name) {
+		return nil, nil
+	}
+
+	r, err := validators.ParsePQRange(cmd.String(name))
+	if err != nil {
+		return nil, fmt.Errorf("bad --%s: %w", name, err)
+	}
+
+	return &r, nil
 }

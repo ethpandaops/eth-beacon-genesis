@@ -61,6 +61,12 @@ func LoadConfig(path string) (*Config, error) {
 			} else {
 				config.values[key] = value
 			}
+		case []interface{}:
+			if list, ok := parseUintList(value); ok {
+				config.values[key] = list
+			} else {
+				config.values[key] = value
+			}
 		}
 	}
 
@@ -96,6 +102,34 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	return config, nil
+}
+
+func parseUintList(values []interface{}) ([]uint64, bool) {
+	list := make([]uint64, 0, len(values))
+
+	for _, entry := range values {
+		switch value := entry.(type) {
+		case int:
+			if value < 0 {
+				return nil, false
+			}
+
+			list = append(list, uint64(value))
+		case uint64:
+			list = append(list, value)
+		case string:
+			parsed, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return nil, false
+			}
+
+			list = append(list, parsed)
+		default:
+			return nil, false
+		}
+	}
+
+	return list, true
 }
 
 func (c *Config) Get(key string) (interface{}, bool) {
@@ -141,6 +175,19 @@ func (c *Config) GetUintDefault(key string, defaultVal uint64) uint64 {
 	}
 
 	return value
+}
+
+func (c *Config) GetUintList(key string) ([]uint64, bool) {
+	value, ok := c.Get(key)
+	if !ok {
+		return nil, false
+	}
+
+	if list, ok := value.([]uint64); ok {
+		return list, true
+	}
+
+	return nil, false
 }
 
 func (c *Config) GetBytes(key string) ([]byte, bool) {

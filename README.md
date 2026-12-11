@@ -6,6 +6,7 @@ A tool for generating Ethereum consensus layer (beacon chain) genesis states for
 
 - Generate beacon chain genesis states from execution layer genesis and validator configurations
 - Support for all forks up to Heze
+- Support for the consensus-specs `pq` feature fork (`PQ_FORK_EPOCH: 0`), with leanXMSS public keys and VRF roots for genesis validators and builders
 - Support for validator onboarding via mnemonics or direct key imports
 - Configurable genesis parameters
 - Output in both SSZ and JSON formats
@@ -43,6 +44,10 @@ eth-genesis-state-generator beaconchain \
 - `--state-output`: Output path for SSZ genesis state
 - `--json-output`: Output path for JSON genesis state
 - `--shuffle-validators`: Shuffle the validator set block-wise to add variance to the validator ordering
+- `--xmss-pubkey-cache`: Directory caching leanXMSS public keys and VRF roots derived from mnemonics
+- `--xmss-pubkey-url`: Base URL to fetch precomputed leanXMSS public keys and VRF roots from
+- `--xmss-leaves`: Leaves the leanXMSS keys of the network are built over (`first:last` or `full`)
+- `--vrf-slots`: Slots the VRF keys of the network are built over (`first:last` or `full`)
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
 - `--validators-mapping-output`: Output path for the validator mapping (state index ranges to source key ranges) in YAML format
 - `--quiet`: Suppress output
@@ -95,6 +100,8 @@ eth-genesis-state-generator beaconchain \
     GLOAS_FORK_EPOCH: 0
     HEZE_FORK_VERSION: 0x08000000
     HEZE_FORK_EPOCH: 0
+    PQ_FORK_VERSION: 0xe0000000
+    PQ_FORK_EPOCH: 0
 ```
 
 #### Validator Mnemonics File
@@ -108,6 +115,14 @@ eth-genesis-state-generator beaconchain \
   wd_prefix: "0x02"                                        # withdrawal credentials prefix
   status: 0                                                # validator status: 0=active, 1=slashed, 2=exited
 ```
+
+#### Post-Quantum Genesis (`pq` fork)
+
+- With `PQ_FORK_EPOCH: 0` the genesis state is the `pq` fork's `BeaconState` of consensus-specs `v1.7.0-beta.6` (`pq` branch, commit `d0578e662`): validators and builders are identified by a 36-byte leanXMSS public key, validators carry a 36-byte VRF root, and there are no sync committees. `pq` builds on Heze, so `HEZE_FORK_EPOCH` is `0` as well and `HEZE_FORK_VERSION` is the previous fork version of the state.
+- Keys from mnemonics follow [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md): the account seed is the key at `m/5326/3600/<chain_id>/<role>/<index>`, with `chain_id` the `DEPOSIT_CHAIN_ID` of the consensus config, role `0` for validators and `1` for builders (mnemonic entries with the `0xB0` withdrawal prefix), and the BIP-39 seed of the mnemonic with an empty passphrase. The leanXMSS seed and the VRF seed are expanded from the account seed with HKDF, so a client holding the [ERC-8519](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8519.md) keystore of the account derives the same keys. The keys are those of [leanVM](https://github.com/leanEthereum/leanVM) `0.23.0-beta.3`: a leanXMSS key is one tree over `2**32` leaves, a VRF key a SHAKE256 tree of depth 32 over `2**32` slots, as `compute_vrf_root` of the specification has it. Builders have no VRF root.
+- Validators from `--additional-validators` carry their keys in two extra columns: `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`.
+- A key is built over a range: `--xmss-leaves` is the range of leaves a leanXMSS key signs at, `--vrf-slots` the range of slots a VRF key proves, both `first:last` with both ends included, or `full`. `full` is the key of the specification, and takes more than a day of CPU time per leanXMSS key. A key pruned to a smaller range is built in a time proportional to the range and is another key: its public key or VRF root differs, so the ranges are parameters of the network that every tool and client has to share. Testnets use pruned keys.
+- Keys are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads. `--xmss-pubkey-cache <dir>` reads and stores them in `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`), where the record of index `i` is the 72 bytes at offset `72*i` (public key, then VRF root, zero for builders) and the fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)`, in hex. The `.json` file of the same name holds the ranges of the keys, `{"xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. `--xmss-pubkey-url <base url>` fetches the needed range of the same file from a remote location. What is still missing is derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges. Key files over other ranges than the given ones are refused.
 
 ## Development
 

@@ -3,10 +3,13 @@ package validators
 import (
 	"bytes"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	hbls "github.com/herumi/bls-eth-go-binary/bls"
 )
@@ -63,7 +66,7 @@ func TestGenerateValidatorsByMnemonic_Valid(t *testing.T) {
 		t.Fatalf("failed to set ETH mode: %v", err)
 	}
 
-	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
@@ -124,7 +127,7 @@ func TestGenerateValidatorsByMnemonic_Valid(t *testing.T) {
 func TestGenerateValidatorsByMnemonic_InvalidFile(t *testing.T) {
 	mnemonicsFile := createTestMnemonicsFile(t, ``)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile + "invalid")
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile+"invalid", nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -143,7 +146,7 @@ func TestGenerateValidatorsByMnemonic_InvalidYaml(t *testing.T) {
   wd_prefix: "0x00"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -162,7 +165,7 @@ func TestGenerateValidatorsByMnemonic_InvalidMnemonic(t *testing.T) {
   wd_prefix: "0x00"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -182,7 +185,7 @@ func TestGenerateValidatorsByMnemonic_InvalidWdAddress(t *testing.T) {
   wd_address: "invalid_address"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -202,7 +205,7 @@ func TestGenerateValidatorsByMnemonic_InvalidWdPrefix(t *testing.T) {
   wd_address: "0x1234567890abcdef1234567890abcdef12345678"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -222,7 +225,7 @@ func TestGenerateValidatorsByMnemonic_InvalidKeyIndex(t *testing.T) {
   wd_address: "0x1234567890abcdef1234567890abcdef12345678"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -242,7 +245,7 @@ func TestGenerateValidatorsByMnemonic_InvalidWdKeyIndex(t *testing.T) {
   wd_key_path: "invalid_key_path"
 `)
 
-	_, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	_, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
@@ -258,12 +261,138 @@ func TestGenerateValidatorsByMnemonic_MassKeys(t *testing.T) {
   wd_address: "0x1234567890abcdef1234567890abcdef12345678"
 `)
 
-	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile)
+	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
 	if err != nil {
 		t.Fatalf("expected no error, got %s", err)
 	}
 
 	if len(validators) != 200 {
 		t.Fatalf("expected 200 validators, got %d", len(validators))
+	}
+}
+
+//nolint:gocyclo // one scenario over cache, url and derivation
+func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
+	mnemonicsFile := createTestMnemonicsFile(t, `
+- mnemonic: "rare observe fox place unfold bargain cannon direct title sorry rabbit juice body autumn quality decrease mixture transfer crisp unveil path depend brick scissors"
+  start: 5
+  count: 2
+`)
+
+	err := hbls.Init(hbls.BLS12_381)
+	if err != nil {
+		t.Fatalf("failed to initialize BLS12-381: %v", err)
+	}
+
+	err = hbls.SetETHmode(hbls.EthModeLatest)
+	if err != nil {
+		t.Fatalf("failed to set ETH mode: %v", err)
+	}
+
+	cacheDir := t.TempDir()
+	leaves, slots := &PQRange{First: 0, Last: 1023}, &PQRange{First: 0, Last: 4095}
+
+	if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{ChainID: 1337}); err == nil {
+		t.Fatalf("expected keys that are not precomputed to need a range of leaves")
+	}
+
+	validators, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots})
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	for i, validator := range validators {
+		if validator.PQKeys == nil || validator.PQKeys.XMSSPublicKey == [XMSSPubkeySize]byte{} {
+			t.Fatalf("expected validator %d to have an xmss public key", i)
+		}
+
+		if validator.PQKeys.VRFRoot == [VRFRootSize]byte{} {
+			t.Fatalf("expected validator %d to have a vrf root", i)
+		}
+	}
+
+	// Keys of account 5 as `eth2-val-tools pq-keys --chain-id=1337 --xmss-leaves=0:1023
+	// --vrf-slots=0:4095` writes them.
+	if value, _ := hex.DecodeString("5932585ed43e35229ddc2b3dccd7bbb319cf51b0f70fc0dacf58434c746cdfdbd778d4d1"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
+		t.Fatalf("unexpected xmss public key for validator 0: %x", validators[0].PQKeys.XMSSPublicKey)
+	}
+
+	if value, _ := hex.DecodeString("05569d817f95e925d3ed3eaa0f46b278e2b3cf56f2f4705a6dcf08bd7ccc985527621691"); !bytes.Equal(validators[0].PQKeys.VRFRoot[:], value) {
+		t.Fatalf("unexpected vrf root for validator 0: %x", validators[0].PQKeys.VRFRoot)
+	}
+
+	cacheFiles, err := filepath.Glob(filepath.Join(cacheDir, "*.bin"))
+	if err != nil || len(cacheFiles) != 1 {
+		t.Fatalf("expected one cache file, got %v (%v)", cacheFiles, err)
+	}
+
+	cacheData, err := os.ReadFile(cacheFiles[0])
+	if err != nil {
+		t.Fatalf("failed to read xmss pubkey cache: %v", err)
+	}
+
+	if len(cacheData) != 7*72 || !bytes.Equal(cacheData[5*72:5*72+36], validators[0].PQKeys.XMSSPublicKey[:]) || !bytes.Equal(cacheData[5*72+36:6*72], validators[0].PQKeys.VRFRoot[:]) || !bytes.Equal(cacheData[6*72:6*72+36], validators[1].PQKeys.XMSSPublicKey[:]) {
+		t.Fatalf("unexpected xmss pubkey cache content")
+	}
+
+	paramsFile := strings.TrimSuffix(cacheFiles[0], ".bin") + ".json"
+
+	paramsData, err := os.ReadFile(paramsFile)
+	if err != nil || string(paramsData) != `{"xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
+		t.Fatalf("unexpected xmss key parameters %q (%v)", paramsData, err)
+	}
+
+	if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1337, XMSSLeaves: &PQRange{First: 0, Last: 2047}, VRFSlots: slots}); err == nil {
+		t.Fatalf("expected a cache of keys over other leaves to be refused")
+	}
+
+	served := bytes.Clone(cacheData)
+	served[6*72] ^= 0xff
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/keys/" + filepath.Base(cacheFiles[0]):
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(served))
+		case "/keys/" + filepath.Base(paramsFile):
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(paramsData))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	fromCache, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, URL: server.URL + "/keys/", ChainID: 1337})
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	if fromCache[1].PQKeys.XMSSPublicKey != validators[1].PQKeys.XMSSPublicKey {
+		t.Fatalf("expected the cache to take precedence over the url")
+	}
+
+	fetched, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337})
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	if fetched[0].PQKeys.XMSSPublicKey != validators[0].PQKeys.XMSSPublicKey || fetched[1].PQKeys.XMSSPublicKey[0] != served[6*72] || fetched[1].PQKeys.VRFRoot != validators[1].PQKeys.VRFRoot {
+		t.Fatalf("expected xmss public keys to be fetched from the url")
+	}
+
+	if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337, XMSSLeaves: leaves, VRFSlots: &PQRange{First: 0, Last: 8191}}); err == nil {
+		t.Fatalf("expected a url of keys over other slots to be refused")
+	}
+
+	// The ranges of the keys that are missing from the url are those of its
+	// parameters file.
+	served = served[:6*72]
+
+	partial, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337})
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	if *partial[0].PQKeys != *validators[0].PQKeys || *partial[1].PQKeys != *validators[1].PQKeys {
+		t.Fatalf("expected keys missing from the url to be derived")
 	}
 }
