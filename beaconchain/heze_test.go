@@ -30,10 +30,11 @@ import (
 )
 
 // expectedEmptyHezeExecutionRequestsRootHex is the SSZ hash_tree_root of an empty
-// heze.ExecutionRequests EIP-7495 ProgressiveContainer (7 ProgressiveList fields:
+// heze.ExecutionRequests EIP-7495 ProgressiveContainer (8 ProgressiveList fields:
 // deposits, withdrawals, consolidations, builder_deposits, builder_exits,
-// validator_pq_registrations, builder_pq_registrations; active_fields bitvector 0x7f).
-// Because all 7 fields are ProgressiveLists, this root is preset-independent.
+// validator_pq_registrations, builder_pq_registrations, sweep_thresholds;
+// active_fields bitvector 0xff). Because all 8 fields are ProgressiveLists, this
+// root is preset-independent.
 const expectedEmptyHezeExecutionRequestsRootHex = "881cec4af8c549b569691d3d5fdb45e294f1e60de8e261d2f8b3e325caf702df"
 
 var expectedHezeStateJSONKeys = []string{
