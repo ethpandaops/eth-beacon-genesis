@@ -86,6 +86,7 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		SignedExecutionPayloadBid: &gloas.SignedExecutionPayloadBid{
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
+				GasLimit:              genesisBlock.GasLimit(),
 				ExecutionRequestsRoot: executionRequestsRoot,
 			},
 			Signature: phase0.BLSSignature(make([]byte, 96)),
@@ -99,7 +100,12 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
-	clValidators, validatorsRoot := beaconutils.GetGenesisValidators(b.clConfig, genesisVals)
+
+	clValidators, validatorsRoot, err := beaconutils.GetGenesisValidatorsProgressive(b.clConfig, genesisVals)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get genesis validators: %w", err)
+	}
+
 	clBuilders := beaconutils.GetGenesisBuilders(b.clConfig, genesisBuilders)
 
 	syncCommittee, err := beaconutils.GetGenesisSyncCommittee(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash))
@@ -170,6 +176,7 @@ func (b *gloasBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		Builders:                    clBuilders,
 		LatestExecutionPayloadBid: &gloas.ExecutionPayloadBid{
 			ParentBlockHash:       phase0.Hash32(genesisBlockHash),
+			GasLimit:              genesisBlock.GasLimit(),
 			ExecutionRequestsRoot: executionRequestsRoot,
 		},
 		ExecutionPayloadAvailability: beaconutils.MakeAllOnesBitvector(blocksPerHistoricalRoot),
