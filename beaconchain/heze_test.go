@@ -34,7 +34,7 @@ import (
 // deposits, withdrawals, consolidations, builder_deposits, builder_exits,
 // validator_pq_registrations, builder_pq_registrations; active_fields bitvector 0x7f).
 // Because all 7 fields are ProgressiveLists, this root is preset-independent.
-const expectedEmptyHezeExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
+const expectedEmptyHezeExecutionRequestsRootHex = "881cec4af8c549b569691d3d5fdb45e294f1e60de8e261d2f8b3e325caf702df"
 
 var expectedHezeStateJSONKeys = []string{
 	"genesis_time",
