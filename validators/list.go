@@ -104,7 +104,7 @@ func LoadValidatorsFromFile(validatorsConfigPath string) ([]*Validator, error) {
 				return nil, err
 			}
 
-			if len(xmssPubKey) != 32 {
+			if len(xmssPubKey) != XMSSPubkeySize {
 				return nil, fmt.Errorf("invalid xmss pubkey (invalid length) on line %v", lineNum)
 			}
 
@@ -116,7 +116,7 @@ func LoadValidatorsFromFile(validatorsConfigPath string) ([]*Validator, error) {
 					return nil, err
 				}
 
-				if len(vrfRoot) != 32 {
+				if len(vrfRoot) != VRFRootSize {
 					return nil, fmt.Errorf("invalid vrf root (invalid length) on line %v", lineNum)
 				}
 

@@ -15,9 +15,16 @@ import (
 // entries are zero-filled (empty previous epoch), and the remaining entries contain PTC members
 // selected via balance-weighted selection from each slot's beacon committees.
 func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32) ([][]phase0.ValidatorIndex, error) {
+	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
+
+	return GetGenesisPTCWindowWithSize(clConfig, validators, genesisBlockHash, ptcSize)
+}
+
+// GetGenesisPTCWindowWithSize computes the PTC window like GetGenesisPTCWindow, with
+// committees of ptcSize members instead of PTC_SIZE (PTC_SIZE_PQ in the pq fork).
+func GetGenesisPTCWindowWithSize(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32, ptcSize uint64) ([][]phase0.ValidatorIndex, error) {
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
-	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
 
 	totalSlots := (2 + minSeedLookahead) * slotsPerEpoch
 

@@ -65,11 +65,6 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		}
 	}
 
-	depositRoot, err := beaconutils.ComputeDepositRoot(b.clConfig)
-	if err != nil {
-		return nil, fmt.Errorf("failed to compute deposit root: %w", err)
-	}
-
 	emptyExecutionRequests := &pq.ExecutionRequests{}
 
 	executionRequestsRoot, err := b.dynSsz.HashTreeRoot(emptyExecutionRequests)
@@ -78,12 +73,10 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBlockBody := &pq.BeaconBlockBody{
-		ETH1Data: &phase0.ETH1Data{
-			BlockHash: make([]byte, 32),
-		},
 		SignedExecutionPayloadBid: &pq.SignedExecutionPayloadBid{
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
+				GasLimit:              genesisBlock.GasLimit(),
 				ExecutionRequestsRoot: executionRequestsRoot,
 			},
 		},
@@ -96,7 +89,11 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
-	registry, _ := beaconutils.GetGenesisValidators(b.clConfig, genesisVals)
+
+	registry, _, err := beaconutils.GetGenesisValidatorsProgressive(b.clConfig, genesisVals)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get genesis validators: %w", err)
+	}
 
 	clValidators := make([]*pq.Validator, len(registry))
 	for i, validator := range registry {
@@ -126,7 +123,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	for i, builder := range builders {
 		clBuilders[i] = &pq.Builder{
 			PublicKey:         genesisBuilders[i].PQKeys.XMSSPublicKey,
-			Version:           builder.Version,
+			BuilderVersion:    builder.BuilderVersion,
 			ExecutionAddress:  builder.ExecutionAddress,
 			Balance:           builder.Balance,
 			DepositEpoch:      builder.DepositEpoch,
@@ -139,7 +136,9 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("failed to calculate proposer lookahead: %w", err)
 	}
 
-	ptcWindow, err := beaconutils.GetGenesisPTCWindow(b.clConfig, registry, phase0.Hash32(genesisBlockHash))
+	ptcSize := b.clConfig.GetUintDefault("PTC_SIZE_PQ", 32)
+
+	ptcWindow, err := beaconutils.GetGenesisPTCWindowWithSize(b.clConfig, registry, phase0.Hash32(genesisBlockHash), ptcSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to calculate PTC window: %w", err)
 	}
@@ -169,33 +168,22 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		minGenesisTime = genesisBlock.Time()
 	}
 
-	forkVersion, _ := b.clConfig.GetBytes("PQ_FORK_VERSION")
-	previousForkVersion, _ := b.clConfig.GetBytes("GLOAS_FORK_VERSION")
-
 	state := &pq.BeaconState{
 		GenesisTime:           minGenesisTime + genesisDelay,
 		GenesisValidatorsRoot: validatorsRoot,
-		Fork: &phase0.Fork{
-			CurrentVersion:  phase0.Version(forkVersion),
-			PreviousVersion: phase0.Version(previousForkVersion),
-		},
+		Fork:                  GetStateForkConfig(spec.DataVersionPQ, b.clConfig),
 		LatestBlockHeader: &phase0.BeaconBlockHeader{
 			BodyRoot: genesisBlockBodyRoot,
 		},
-		BlockRoots:      make([]phase0.Root, blocksPerHistoricalRoot),
-		StateRoots:      make([]phase0.Root, blocksPerHistoricalRoot),
-		HistoricalRoots: []phase0.Root{},
-		ETH1Data: &phase0.ETH1Data{
-			DepositRoot: depositRoot,
-			BlockHash:   genesisBlockHash[:],
-		},
-		ETH1DataVotes:               []*phase0.ETH1Data{},
+		BlockRoots:                  make([]phase0.Root, blocksPerHistoricalRoot),
+		StateRoots:                  make([]phase0.Root, blocksPerHistoricalRoot),
+		HistoricalRoots:             []phase0.Root{},
 		JustificationBits:           make([]byte, 1),
 		PreviousJustifiedCheckpoint: &phase0.Checkpoint{},
 		CurrentJustifiedCheckpoint:  &phase0.Checkpoint{},
 		FinalizedCheckpoint:         &phase0.Checkpoint{},
 		RANDAOMixes:                 beaconutils.SeedRandomMixes(phase0.Hash32(genesisBlockHash), b.clConfig),
-		XMSSValidators:              clValidators,
+		Validators:                  clValidators,
 		Balances:                    beaconutils.GetGenesisBalances(b.clConfig, genesisVals),
 		Slashings:                   make([]phase0.Gwei, epochsPerSlashingVector),
 		PreviousEpochParticipation:  make([]altair.ParticipationFlags, len(clValidators)),
@@ -206,9 +194,10 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PendingPartialWithdrawals:   []*electra.PendingPartialWithdrawal{},
 		PendingConsolidations:       []*electra.PendingConsolidation{},
 		ProposerLookahead:           proposers,
-		XMSSBuilders:                clBuilders,
+		Builders:                    clBuilders,
 		LatestExecutionPayloadBid: &gloas.ExecutionPayloadBid{
 			ParentBlockHash:       phase0.Hash32(genesisBlockHash),
+			GasLimit:              genesisBlock.GasLimit(),
 			ExecutionRequestsRoot: executionRequestsRoot,
 		},
 		ExecutionPayloadAvailability: beaconutils.MakeAllOnesBitvector(blocksPerHistoricalRoot),

@@ -2,10 +2,10 @@ package validators
 
 import (
 	"encoding/hex"
+	"os"
 	"path/filepath"
 	"testing"
 
-	leanxmss "github.com/nalepae/go-leanxmss"
 	"github.com/tyler-smith/go-bip39"
 )
 
@@ -101,22 +101,6 @@ func TestPQSeedVectors(t *testing.T) {
 	}
 }
 
-func TestPQKeystorePubkeyVector(t *testing.T) {
-	accountSeed, err := PQAccountSeed(bip39.NewSeed(pqTestMnemonic, "TREZOR"), 1, PQRoleValidator, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	xmssSeed, err := PQXMSSSeed(accountSeed)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := hex.EncodeToString(leanxmss.NewKeyFromSeed(xmssSeed).PublicKey().Bytes()); got != "9023e9124c4c6a0af5f47af8c4d042dcb93c2341654d727c3d8ec48199d05b04" {
-		t.Fatalf("unexpected leanXMSS public key %s", got)
-	}
-}
-
 func TestPQAccountSeedRefusals(t *testing.T) {
 	seed := bip39.NewSeed(pqTestMnemonic, "")
 
@@ -155,20 +139,20 @@ func TestGenerateValidatorsByMnemonic_PQBuilderKeys(t *testing.T) {
 
 	cacheDir := t.TempDir()
 
-	vals, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1})
+	vals, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1, XMSSLeaves: &PQRange{First: 0, Last: 1023}, VRFSlots: &PQRange{First: 0, Last: 1023}})
 	if err != nil {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
 
-	if vals[0].PQKeys.VRFRoot == [32]byte{} {
+	if vals[0].PQKeys.VRFRoot == [VRFRootSize]byte{} {
 		t.Fatal("expected the validator to have a vrf root")
 	}
 
-	if vals[1].PQKeys.XMSSPublicKey == vals[0].PQKeys.XMSSPublicKey || vals[1].PQKeys.XMSSPublicKey == [32]byte{} {
+	if vals[1].PQKeys.XMSSPublicKey == vals[0].PQKeys.XMSSPublicKey || vals[1].PQKeys.XMSSPublicKey == [XMSSPubkeySize]byte{} {
 		t.Fatal("expected the builder to have its own leanXMSS public key")
 	}
 
-	if vals[1].PQKeys.VRFRoot != [32]byte{} {
+	if vals[1].PQKeys.VRFRoot != [VRFRootSize]byte{} {
 		t.Fatal("expected the builder to have no vrf root")
 	}
 
@@ -177,5 +161,14 @@ func TestGenerateValidatorsByMnemonic_PQBuilderKeys(t *testing.T) {
 		if err != nil || len(files) != 1 {
 			t.Fatalf("expected one %s cache file, got %v (%v)", role, files, err)
 		}
+	}
+
+	params, err := filepath.Glob(filepath.Join(cacheDir, "*-1-builder.json"))
+	if err != nil || len(params) != 1 {
+		t.Fatalf("expected one builder parameters file, got %v (%v)", params, err)
+	}
+
+	if data, err := os.ReadFile(params[0]); err != nil || string(data) != `{"xmss_leaves":"0:1023"}`+"\n" {
+		t.Fatalf("unexpected builder key parameters %q (%v)", data, err)
 	}
 }
