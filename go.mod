@@ -16,7 +16,7 @@ require (
 	golang.org/x/crypto v0.55.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
-	leanvm.org/go v0.24.0-beta.1
+	leanvm.org/go v0.24.0
 )
 
 require (
