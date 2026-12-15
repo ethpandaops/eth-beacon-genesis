@@ -83,6 +83,12 @@ var ForkConfigs = []ForkConfig{
 		VersionField: "HEZE_FORK_VERSION",
 		BuilderFn:    NewHezeBuilder,
 	},
+	{
+		Version:      spec.DataVersionPQ,
+		EpochField:   "PQ_FORK_EPOCH",
+		VersionField: "PQ_FORK_VERSION",
+		BuilderFn:    NewPQBuilder,
+	},
 }
 
 func init() {
