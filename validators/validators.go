@@ -12,8 +12,15 @@ const (
 	ValidatorStatusExited
 )
 
-// BuilderWithdrawalPrefix is the withdrawal credential prefix identifying a builder.
-const BuilderWithdrawalPrefix = 0xB0
+const (
+	XMSSPubkeySize = 40
+	VRFRootSize    = 40
+)
+
+type PQKeyMaterial struct {
+	XMSSPublicKey [XMSSPubkeySize]byte
+	VRFRoot       [VRFRootSize]byte
+}
 
 type Validator struct {
 	PublicKey             phase0.BLSPubKey
@@ -21,6 +28,7 @@ type Validator struct {
 	Balance               *uint64
 	BalanceExplicit       bool
 	Status                ValidatorStatus
+	PQKeys                *PQKeyMaterial
 
 	// Source identifies where the key originated
 	Source         string
