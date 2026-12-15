@@ -14,7 +14,7 @@ import (
 
 // BuilderWithdrawalPrefix is the withdrawal credential prefix identifying a builder
 // (BUILDER_WITHDRAWAL_PREFIX, consensus-specs v1.7.0-alpha.12+).
-const BuilderWithdrawalPrefix = 0xB0
+const BuilderWithdrawalPrefix = validators.BuilderWithdrawalPrefix
 
 // payloadBuilderVersion is the version assigned to execution payload builders in the
 // builder registry (PAYLOAD_BUILDER_VERSION).

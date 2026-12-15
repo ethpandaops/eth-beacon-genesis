@@ -92,6 +92,7 @@ func LoadValidatorsFromFile(validatorsConfigPath string) ([]*Validator, error) {
 			}
 
 			validatorEntry.Balance = &balance
+			validatorEntry.BalanceExplicit = true
 		}
 
 		validators = append(validators, validatorEntry)

@@ -62,6 +62,19 @@ var (
 		Name:  "shuffle-seed",
 		Usage: "Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with --shuffle-validators)",
 	}
+	balanceTiersFlag = &cli.StringFlag{
+		Name:  "balance-tiers",
+		Usage: "Genesis balance tiers in ETH, <min>-<max>[:<weight>],... (e.g. 1000-2000:1,32-100:2). Validators are walked in list order (before --shuffle-validators) in chunks of --balance-tier-chunk, the chunks go to the tiers in turn, weight chunks at a time, and each validator gets a random whole multiple of EFFECTIVE_BALANCE_INCREMENT in its tier's range. Balances given in --additional-validators are kept, mnemonic balances are replaced",
+	}
+	balanceTierChunkFlag = &cli.Uint64Flag{
+		Name:  "balance-tier-chunk",
+		Usage: "Number of consecutive validators that get balances from the same tier (only used with --balance-tiers)",
+		Value: validators.DefaultBalanceTierChunk,
+	}
+	balanceSeedFlag = &cli.Uint64Flag{
+		Name:  "balance-seed",
+		Usage: "Seed for the balances drawn from --balance-tiers (defaults to the genesis fork version)",
+	}
 	validatorsMappingOutputFlag = &cli.StringFlag{
 		Name:  "validators-mapping-output",
 		Usage: "Path to write the validator mapping (state index ranges to source key ranges) in YAML format",
@@ -85,6 +98,7 @@ var (
 					eth1ConfigFlag, configFlag, mnemonicsFileFlag, validatorsFileFlag,
 					shadowForkBlockFlag, shadowForkRPCFlag, stateOutputFlag, jsonOutputFlag,
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
+					balanceTiersFlag, balanceTierChunkFlag, balanceSeedFlag,
 					quietFlag,
 				},
 				Action:    runDevnet,
@@ -173,6 +187,12 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	if len(clValidators) == 0 {
 		return fmt.Errorf("no validators found")
+	}
+
+	if cmd.IsSet(balanceTiersFlag.Name) {
+		if err := applyBalanceTiers(cmd, clConfig, clValidators); err != nil {
+			return err
+		}
 	}
 
 	defaultBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE", 32_000_000_000)
@@ -288,6 +308,52 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 		fmt.Println(string(jsonData))
 	}
+
+	return nil
+}
+
+func applyBalanceTiers(cmd *cli.Command, clConfig *beaconconfig.Config, vals []*validators.Validator) error {
+	tiers, err := validators.ParseBalanceTiers(cmd.String(balanceTiersFlag.Name))
+	if err != nil {
+		return fmt.Errorf("bad --%s: %w", balanceTiersFlag.Name, err)
+	}
+
+	seed := cmd.Uint64(balanceSeedFlag.Name)
+	if !cmd.IsSet(balanceSeedFlag.Name) {
+		seed = validators.SeedFromForkVersion(clConfig.GetBytesDefault("GENESIS_FORK_VERSION", []byte{}))
+	}
+
+	electraEpoch, electraSet := clConfig.GetUint("ELECTRA_FORK_EPOCH")
+
+	limits := validators.BalanceTierLimits{
+		EffectiveBalanceIncrement:  clConfig.GetUintDefault("EFFECTIVE_BALANCE_INCREMENT", 1_000_000_000),
+		MinActivationBalance:       clConfig.GetUintDefault("MIN_ACTIVATION_BALANCE", 32_000_000_000),
+		MaxEffectiveBalanceElectra: clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000),
+		ElectraActive:              electraSet && electraEpoch == 0,
+	}
+
+	chunk := cmd.Uint64(balanceTierChunkFlag.Name)
+
+	summaries, err := validators.ApplyBalanceTiers(vals, tiers, chunk, seed, limits)
+	if err != nil {
+		return err
+	}
+
+	total := uint64(0)
+
+	for _, summary := range summaries {
+		avg := uint64(0)
+		if summary.Count > 0 {
+			avg = summary.Total / summary.Count
+		}
+
+		total += summary.Total
+
+		logrus.Infof("balance tier %s: %d validators, min %d ETH, max %d ETH, avg %.3f ETH, total %d ETH",
+			summary.Tier, summary.Count, summary.Min/1_000_000_000, summary.Max/1_000_000_000, float64(avg)/1e9, summary.Total/1_000_000_000)
+	}
+
+	logrus.Infof("balance tiers (chunk %d, seed %d): %d ETH over the tiered validators", chunk, seed, total/1_000_000_000)
 
 	return nil
 }
