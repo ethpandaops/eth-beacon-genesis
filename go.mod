@@ -4,7 +4,7 @@ go 1.26.10
 
 require (
 	github.com/ethereum/go-ethereum v1.17.11
-	github.com/ethpandaops/go-eth2-client v0.1.14
+	github.com/ethpandaops/go-eth2-client v0.1.15-0.20261215131855-1660f14e2c27
 	github.com/herumi/bls-eth-go-binary v1.38.0
 	github.com/holiman/uint256 v1.3.2
 	github.com/pk910/dynamic-ssz v1.4.0
@@ -13,8 +13,10 @@ require (
 	github.com/tyler-smith/go-bip39 v1.1.0
 	github.com/urfave/cli/v3 v3.14.0
 	github.com/wealdtech/go-eth2-util v1.8.2
+	golang.org/x/crypto v0.55.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
+	leanvm.org/go v0.24.0
 )
 
 require (
@@ -67,7 +69,6 @@ require (
 	go.opentelemetry.io/otel v1.46.0 // indirect
 	go.opentelemetry.io/otel/metric v1.46.0 // indirect
 	go.opentelemetry.io/otel/trace v1.46.0 // indirect
-	golang.org/x/crypto v0.55.0 // indirect
 	golang.org/x/exp v0.0.0-20231110203233-9a3e6036ecaa // indirect
 	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect

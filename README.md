@@ -6,6 +6,7 @@ A tool for generating Ethereum consensus layer (beacon chain) genesis states for
 
 - Generate beacon chain genesis states from execution layer genesis and validator configurations
 - Support for all forks up to Heze
+- Support for the consensus-specs `pq` feature fork (`PQ_FORK_EPOCH: 0`), with leanXMSS public keys and VRF roots for genesis validators and builders and the attesting sets (core and orbit) of the first two epochs
 - Support for validator onboarding via mnemonics or direct key imports
 - Configurable genesis parameters
 - Output in both SSZ and JSON formats
@@ -43,6 +44,10 @@ eth-genesis-state-generator beaconchain \
 - `--state-output`: Output path for SSZ genesis state
 - `--json-output`: Output path for JSON genesis state
 - `--shuffle-validators`: Shuffle the validator set block-wise to add variance to the validator ordering
+- `--xmss-pubkey-cache`: Directory caching leanXMSS public keys and VRF roots derived from mnemonics
+- `--xmss-pubkey-url`: Base URL to fetch precomputed leanXMSS public keys and VRF roots from
+- `--xmss-leaves`: Leaves the leanXMSS keys of the network are built over (`first:last` or `full`)
+- `--vrf-slots`: Slots the VRF keys of the network are built over (`first:last` or `full`)
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
 - `--balance-tiers`: Genesis balance tiers in ETH, `<min>-<max>[:<weight>],...` (see [Balance Tiers](#balance-tiers))
 - `--balance-tier-chunk`: Number of consecutive validators that get balances from the same tier (default `25`)
@@ -98,6 +103,8 @@ eth-genesis-state-generator beaconchain \
     GLOAS_FORK_EPOCH: 0
     HEZE_FORK_VERSION: 0x08000000
     HEZE_FORK_EPOCH: 0
+    PQ_FORK_VERSION: 0xef000000
+    PQ_FORK_EPOCH: 0
 ```
 
 #### Validator Mnemonics File
@@ -115,6 +122,15 @@ eth-genesis-state-generator beaconchain \
 #### Balance Tiers
 
 `--balance-tiers 1000-2000:1,32-100:2` gives the genesis validators balances from ranges of ETH, both ends included. The validators (not builders) are walked in the order they are loaded, mnemonics first in file order and then `--additional-validators`, in chunks of `--balance-tier-chunk` validators. The chunks go to the tiers in turn, each tier taking as many consecutive chunks as its weight: with the example and chunks of 25, validators 0-24 get 1000-2000 ETH, 25-74 get 32-100 ETH, 75-99 get 1000-2000 ETH and so on. Each validator gets a uniformly drawn multiple of `EFFECTIVE_BALANCE_INCREMENT` in its tier's range, from a PRNG seeded with `--balance-seed`, so the balances are reproducible. Tiers apply before `--shuffle-validators`, so every key range of a mnemonic gets both kinds. Balances given in `--additional-validators` are kept, balances of mnemonic entries are replaced. A tier that reaches above the max effective balance of a validator it applies to (`MAX_EFFECTIVE_BALANCE_ELECTRA` for `0x02` credentials once Electra is active, `MAX_EFFECTIVE_BALANCE` otherwise) is refused. A tier that starts below `MIN_ACTIVATION_BALANCE` is allowed with a warning: its validators below it are not active at genesis.
+
+#### Post-Quantum Genesis (`pq` fork)
+
+- With `PQ_FORK_EPOCH: 0` the genesis state is the `pq` fork's `BeaconState` of consensus-specs `pq-orbit` (commit `eda0e51e`): validators and builders are identified by a 40-byte leanXMSS public key, validators carry a 40-byte VRF root, and there are no sync committees. `pq` builds on Heze, so `HEZE_FORK_EPOCH` is `0` as well and `HEZE_FORK_VERSION` is the previous fork version of the state.
+- `attesting_sets` holds the sets of epochs `0` and `1` as `initialize_attesting_sets` computes them: a core of at most `CORE_SIZE` validators, the largest effective balances first, and an orbit of `ORBIT_SIZE` validators drawn from the other candidates. `CORE_SIZE` and `ORBIT_SIZE` are read from the config (spec defaults `7168` and `1024`). `core_entry_balance` is `0`. The PTC window is drawn from the committees of the attesting sets and the proposer lookahead from all attesting candidates.
+- Keys from mnemonics follow [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md): the account seed is the key at `m/5326/3600/<chain_id>/<role>/<index>`, with `chain_id` the `DEPOSIT_CHAIN_ID` of the consensus config, role `0` for validators and `1` for builders (mnemonic entries with the `0xB0` withdrawal prefix), and the BIP-39 seed of the mnemonic with an empty passphrase. The keys are those of [leanVM](https://github.com/leanEthereum/leanVM) `0.24.0`. Builders have no VRF root.
+- Validators from `--additional-validators` carry their keys in two extra columns: `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`; builders leave out the VRF root.
+- A key is built over a range: `--xmss-leaves` is the range of leaves a leanXMSS key signs at, `--vrf-slots` the range of slots a VRF key proves, both `first:last` with both ends included, or `full`. A key over another range is another key, so the ranges are parameters of the network.
+- Keys are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads. `--xmss-pubkey-cache <dir>` reads and stores them in `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`), where the record of account `i` is the 80 bytes at offset `80*i` (40-byte public key, then 40-byte VRF root, zero for builders) and the fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)`, in hex. The `.json` file of the same name holds the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. `--xmss-pubkey-url <base url>` fetches the needed range of the same file from a remote location. What is still missing is derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges. Key files of another leanVM release or over other ranges than the given ones are refused.
 
 ## Development
 

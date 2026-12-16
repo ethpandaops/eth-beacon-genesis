@@ -15,11 +15,8 @@ import (
 // entries are zero-filled (empty previous epoch), and the remaining entries contain PTC members
 // selected via balance-weighted selection from each slot's beacon committees.
 func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32) ([][]phase0.ValidatorIndex, error) {
-	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
 	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
-
-	totalSlots := (2 + minSeedLookahead) * slotsPerEpoch
 
 	activeIndices := make([]phase0.ValidatorIndex, 0, len(validators))
 
@@ -32,6 +29,48 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 	if len(activeIndices) == 0 {
 		return nil, fmt.Errorf("no active validators at genesis")
 	}
+
+	activeByEpoch := make([][]phase0.ValidatorIndex, minSeedLookahead+1)
+	for e := range activeByEpoch {
+		activeByEpoch[e] = activeIndices
+	}
+
+	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, activeByEpoch, false)
+}
+
+// GetGenesisPTCWindowPQ computes the PTC window of a pq genesis state: committees of
+// PTC_SIZE_PQ members, drawn from the beacon committees of the attesting sets of the
+// genesis epoch and the next.
+func GetGenesisPTCWindowPQ(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32, attestingSets []*AttestingSet) ([][]phase0.ValidatorIndex, error) {
+	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
+	ptcSize := clConfig.GetUintDefault("PTC_SIZE_PQ", 32)
+
+	activeByEpoch := make([][]phase0.ValidatorIndex, minSeedLookahead+1)
+
+	for e := range activeByEpoch {
+		set := attestingSets[uint64(e)%uint64(len(attestingSets))]
+		if uint64(set.Epoch) != uint64(e) {
+			return nil, fmt.Errorf("no attesting set for epoch %d", e)
+		}
+
+		activeByEpoch[e] = set.ActiveIndices()
+	}
+
+	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, activeByEpoch, true)
+}
+
+func computeGenesisPTCWindow(
+	clConfig *beaconconfig.Config,
+	validators []*phase0.Validator,
+	genesisBlockHash phase0.Hash32,
+	ptcSize uint64,
+	activeByEpoch [][]phase0.ValidatorIndex,
+	requireMembers bool,
+) ([][]phase0.ValidatorIndex, error) {
+	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
+	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
+
+	totalSlots := (2 + minSeedLookahead) * slotsPerEpoch
 
 	ptcWindow := make([][]phase0.ValidatorIndex, totalSlots)
 
@@ -48,11 +87,12 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 	domainPTCAttester := clConfig.GetBytesDefault("DOMAIN_PTC_ATTESTER", []byte{0x0c, 0x00, 0x00, 0x00})
 	domainBeaconAttester := clConfig.GetBytesDefault("DOMAIN_BEACON_ATTESTER", []byte{0x01, 0x00, 0x00, 0x00})
 	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
-	committeesPerSlot := getCommitteeCountPerSlot(clConfig, uint64(len(activeIndices)))
 
 	// Compute PTC for current epoch and lookahead epochs
 	for e := uint64(0); e <= minSeedLookahead; e++ {
 		epoch := phase0.Epoch(e)
+		activeIndices := activeByEpoch[e]
+		committeesPerSlot := getCommitteeCountPerSlot(clConfig, uint64(len(activeIndices)))
 
 		// Seed for beacon committees (determines which validators are assigned to which slot)
 		attesterSeed := computeGenesisSeed(genesisBlockHash, epoch, phase0.DomainType(domainBeaconAttester))
@@ -69,6 +109,10 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 				activeIndices, attesterSeed, s, slotsPerEpoch, committeesPerSlot,
 				uint8(shuffleRoundCount), //nolint:gosec,nolintlint // capped at 255 above
 			)
+
+			if requireMembers && len(slotCandidates) == 0 {
+				return nil, fmt.Errorf("the committees of slot %d have no members to draw a PTC from", slot)
+			}
 
 			// Compute slot-specific PTC seed: hash(ptcEpochSeed || uint_to_bytes(slot))
 			var seedBuf [40]byte

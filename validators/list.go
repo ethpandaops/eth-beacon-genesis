@@ -85,7 +85,7 @@ func LoadValidatorsFromFile(validatorsConfigPath string) ([]*Validator, error) {
 		copy(validatorEntry.WithdrawalCredentials, withdrawalCred)
 
 		// Validator balance
-		if len(lineParts) > 2 {
+		if len(lineParts) > 2 && lineParts[2] != "" {
 			balance, err := strconv.ParseUint(lineParts[2], 10, 64)
 			if err != nil {
 				return nil, err
@@ -93,6 +93,45 @@ func LoadValidatorsFromFile(validatorsConfigPath string) ([]*Validator, error) {
 
 			validatorEntry.Balance = &balance
 			validatorEntry.BalanceExplicit = true
+		}
+
+		if len(lineParts) > 3 {
+			pqKeys := &PQKeyMaterial{}
+
+			xmssPubKey, err := hex.DecodeString(strings.ReplaceAll(lineParts[3], "0x", ""))
+			if err != nil {
+				return nil, err
+			}
+
+			if len(xmssPubKey) != XMSSPubkeySize {
+				return nil, fmt.Errorf("invalid xmss pubkey (invalid length) on line %v", lineNum)
+			}
+
+			copy(pqKeys.XMSSPublicKey[:], xmssPubKey)
+
+			if len(lineParts) > 4 {
+				vrfRoot, err := hex.DecodeString(strings.ReplaceAll(lineParts[4], "0x", ""))
+				if err != nil {
+					return nil, err
+				}
+
+				if len(vrfRoot) != VRFRootSize {
+					return nil, fmt.Errorf("invalid vrf root (invalid length) on line %v", lineNum)
+				}
+
+				copy(pqKeys.VRFRoot[:], vrfRoot)
+			}
+
+			isBuilder := withdrawalCred[0] == BuilderWithdrawalPrefix
+			if !isBuilder && pqKeys.VRFRoot == [VRFRootSize]byte{} {
+				return nil, fmt.Errorf("validator with xmss pubkey but no vrf root on line %v", lineNum)
+			}
+
+			if isBuilder && pqKeys.VRFRoot != [VRFRootSize]byte{} {
+				return nil, fmt.Errorf("builder with a vrf root on line %v", lineNum)
+			}
+
+			validatorEntry.PQKeys = pqKeys
 		}
 
 		validators = append(validators, validatorEntry)
