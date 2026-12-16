@@ -44,6 +44,9 @@ eth-genesis-state-generator beaconchain \
 - `--json-output`: Output path for JSON genesis state
 - `--shuffle-validators`: Shuffle the validator set block-wise to add variance to the validator ordering
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
+- `--balance-tiers`: Genesis balance tiers in ETH, `<min>-<max>[:<weight>],...` (see [Balance Tiers](#balance-tiers))
+- `--balance-tier-chunk`: Number of consecutive validators that get balances from the same tier (default `25`)
+- `--balance-seed`: Seed for the balances drawn from the tiers (defaults to the genesis fork version)
 - `--validators-mapping-output`: Output path for the validator mapping (state index ranges to source key ranges) in YAML format
 - `--quiet`: Suppress output
 
@@ -108,6 +111,10 @@ eth-genesis-state-generator beaconchain \
   wd_prefix: "0x02"                                        # withdrawal credentials prefix
   status: 0                                                # validator status: 0=active, 1=slashed, 2=exited
 ```
+
+#### Balance Tiers
+
+`--balance-tiers 1000-2000:1,32-100:2` gives the genesis validators balances from ranges of ETH, both ends included. The validators (not builders) are walked in the order they are loaded, mnemonics first in file order and then `--additional-validators`, in chunks of `--balance-tier-chunk` validators. The chunks go to the tiers in turn, each tier taking as many consecutive chunks as its weight: with the example and chunks of 25, validators 0-24 get 1000-2000 ETH, 25-74 get 32-100 ETH, 75-99 get 1000-2000 ETH and so on. Each validator gets a uniformly drawn multiple of `EFFECTIVE_BALANCE_INCREMENT` in its tier's range, from a PRNG seeded with `--balance-seed`, so the balances are reproducible. Tiers apply before `--shuffle-validators`, so every key range of a mnemonic gets both kinds. Balances given in `--additional-validators` are kept, balances of mnemonic entries are replaced. A tier that reaches above the max effective balance of a validator it applies to (`MAX_EFFECTIVE_BALANCE_ELECTRA` for `0x02` credentials once Electra is active, `MAX_EFFECTIVE_BALANCE` otherwise) is refused. A tier that starts below `MIN_ACTIVATION_BALANCE` is allowed with a warning: its validators below it are not active at genesis.
 
 ## Development
 
