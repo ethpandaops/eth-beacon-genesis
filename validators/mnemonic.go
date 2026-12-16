@@ -59,17 +59,20 @@ func GenerateValidatorsByMnemonic(mnemonicsConfigPath string, xmssPubkeys *XMSSP
 			idx := mnemonicSrc.Start + i
 
 			g.Go(func() error {
-				signingSK, err := e2util.PrivateKeyFromSeedAndPath(seed, validatorKeyName(idx))
-				if err != nil {
-					return err
-				}
-
 				data := &Validator{
-					PublicKey:             phase0.BLSPubKey(signingSK.PublicKey().Marshal()),
 					WithdrawalCredentials: make([]byte, 32),
 					Status:                mnemonicSrc.Status,
 					Source:                source,
 					SourceKeyIndex:        idx,
+				}
+
+				if xmssPubkeys == nil {
+					signingSK, err := e2util.PrivateKeyFromSeedAndPath(seed, validatorKeyName(idx))
+					if err != nil {
+						return err
+					}
+
+					data.PublicKey = phase0.BLSPubKey(signingSK.PublicKey().Marshal())
 				}
 
 				if mnemonicSrc.WdPrefix != "" && mnemonicSrc.WdPrefix != "0x00" && mnemonicSrc.WdAddress != "" {

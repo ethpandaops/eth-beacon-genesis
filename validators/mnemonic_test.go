@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	hbls "github.com/herumi/bls-eth-go-binary/bls"
 )
 
@@ -302,6 +303,10 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	}
 
 	for i, validator := range validators {
+		if validator.PublicKey != (phase0.BLSPubKey{}) {
+			t.Fatalf("expected validator %d to have no BLS public key on a pq genesis", i)
+		}
+
 		if validator.PQKeys == nil || validator.PQKeys.XMSSPublicKey == [XMSSPubkeySize]byte{} {
 			t.Fatalf("expected validator %d to have an xmss public key", i)
 		}

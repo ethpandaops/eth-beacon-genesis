@@ -251,15 +251,16 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	// check for duplicate public keys
-	pubkeyMap := make(map[phase0.BLSPubKey]bool)
+	if xmssPubkeys == nil {
+		pubkeyMap := make(map[phase0.BLSPubKey]bool)
 
-	for idx, val := range clValidators {
-		if pubkeyMap[val.PublicKey] {
-			return fmt.Errorf("duplicate public key in validator set: %s at index %d", val.PublicKey.String(), idx)
+		for idx, val := range clValidators {
+			if pubkeyMap[val.PublicKey] {
+				return fmt.Errorf("duplicate public key in validator set: %s at index %d", val.PublicKey.String(), idx)
+			}
+
+			pubkeyMap[val.PublicKey] = true
 		}
-
-		pubkeyMap[val.PublicKey] = true
 	}
 
 	xmssPubkeyMap := make(map[[validators.XMSSPubkeySize]byte]bool, len(clValidators))
