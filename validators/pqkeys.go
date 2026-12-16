@@ -7,8 +7,7 @@ import (
 )
 
 // XMSSPublicKey returns the leanXMSS public key of an ERC-8517 leanXMSS seed over a
-// range of leaves. The build runs on one thread and cannot be stopped: the full range
-// takes more than a day.
+// range of leaves.
 func XMSSPublicKey(seed [32]byte, leaves PQRange) (pubkey [XMSSPubkeySize]byte, err error) {
 	var key *leanpq.XmssSecretKey
 

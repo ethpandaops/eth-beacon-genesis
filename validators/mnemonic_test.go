@@ -311,13 +311,11 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		}
 	}
 
-	// Keys of account 5 as `eth2-val-tools pq-keys --chain-id=1337 --xmss-leaves=0:1023
-	// --vrf-slots=0:4095` writes them.
-	if value, _ := hex.DecodeString("5932585ed43e35229ddc2b3dccd7bbb319cf51b0f70fc0dacf58434c746cdfdbd778d4d1"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("650813970237b763f6d3336a5f758635603fc3c76fc0bd89376c469051a4104f83cf1679d62d3200"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 0: %x", validators[0].PQKeys.XMSSPublicKey)
 	}
 
-	if value, _ := hex.DecodeString("05569d817f95e925d3ed3eaa0f46b278e2b3cf56f2f4705a6dcf08bd7ccc985527621691"); !bytes.Equal(validators[0].PQKeys.VRFRoot[:], value) {
+	if value, _ := hex.DecodeString("f45a2e844ded8551890c692d5aaaf28ee029cf6b3fb0c94d0879decfa88a5f2de7dc5ecad351dc74"); !bytes.Equal(validators[0].PQKeys.VRFRoot[:], value) {
 		t.Fatalf("unexpected vrf root for validator 0: %x", validators[0].PQKeys.VRFRoot)
 	}
 
@@ -331,14 +329,22 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("failed to read xmss pubkey cache: %v", err)
 	}
 
-	if len(cacheData) != 7*72 || !bytes.Equal(cacheData[5*72:5*72+36], validators[0].PQKeys.XMSSPublicKey[:]) || !bytes.Equal(cacheData[5*72+36:6*72], validators[0].PQKeys.VRFRoot[:]) || !bytes.Equal(cacheData[6*72:6*72+36], validators[1].PQKeys.XMSSPublicKey[:]) {
+	if value, _ := hex.DecodeString("99d7d10373458edbb99767f8d33a052bef7a9d4e545bc3ce8e110849810eebed78f6e495e98a7516"); !bytes.Equal(validators[1].PQKeys.XMSSPublicKey[:], value) {
+		t.Fatalf("unexpected xmss public key for validator 1: %x", validators[1].PQKeys.XMSSPublicKey)
+	}
+
+	if value, _ := hex.DecodeString("1221aa5e5e055616fbacec3a649739b65bf82efdc7a6e5c4cf51a686655318cb6ee897bdf908008a"); !bytes.Equal(validators[1].PQKeys.VRFRoot[:], value) {
+		t.Fatalf("unexpected vrf root for validator 1: %x", validators[1].PQKeys.VRFRoot)
+	}
+
+	if len(cacheData) != 7*80 || !bytes.Equal(cacheData[5*80:5*80+40], validators[0].PQKeys.XMSSPublicKey[:]) || !bytes.Equal(cacheData[5*80+40:6*80], validators[0].PQKeys.VRFRoot[:]) || !bytes.Equal(cacheData[6*80:6*80+40], validators[1].PQKeys.XMSSPublicKey[:]) {
 		t.Fatalf("unexpected xmss pubkey cache content")
 	}
 
 	paramsFile := strings.TrimSuffix(cacheFiles[0], ".bin") + ".json"
 
 	paramsData, err := os.ReadFile(paramsFile)
-	if err != nil || string(paramsData) != `{"xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
+	if err != nil || string(paramsData) != `{"leanvm":"0.24","xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
 		t.Fatalf("unexpected xmss key parameters %q (%v)", paramsData, err)
 	}
 
@@ -347,7 +353,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	}
 
 	served := bytes.Clone(cacheData)
-	served[6*72] ^= 0xff
+	served[6*80] ^= 0xff
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -375,7 +381,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("failed to load validators from mnemonics: %v", err)
 	}
 
-	if fetched[0].PQKeys.XMSSPublicKey != validators[0].PQKeys.XMSSPublicKey || fetched[1].PQKeys.XMSSPublicKey[0] != served[6*72] || fetched[1].PQKeys.VRFRoot != validators[1].PQKeys.VRFRoot {
+	if fetched[0].PQKeys.XMSSPublicKey != validators[0].PQKeys.XMSSPublicKey || fetched[1].PQKeys.XMSSPublicKey[0] != served[6*80] || fetched[1].PQKeys.VRFRoot != validators[1].PQKeys.VRFRoot {
 		t.Fatalf("expected xmss public keys to be fetched from the url")
 	}
 
@@ -383,9 +389,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected a url of keys over other slots to be refused")
 	}
 
-	// The ranges of the keys that are missing from the url are those of its
-	// parameters file.
-	served = served[:6*72]
+	served = served[:6*80]
 
 	partial, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337})
 	if err != nil {
@@ -395,4 +399,13 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	if *partial[0].PQKeys != *validators[0].PQKeys || *partial[1].PQKeys != *validators[1].PQKeys {
 		t.Fatalf("expected keys missing from the url to be derived")
 	}
+
+	oldParams := paramsData
+	paramsData = []byte(`{"xmss_leaves":"0:1023","vrf_slots":"0:4095"}`)
+
+	if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337}); err == nil {
+		t.Fatalf("expected keys of an unnamed leanVM release to be refused")
+	}
+
+	paramsData = oldParams
 }

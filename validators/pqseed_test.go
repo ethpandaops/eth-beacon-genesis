@@ -168,7 +168,7 @@ func TestGenerateValidatorsByMnemonic_PQBuilderKeys(t *testing.T) {
 		t.Fatalf("expected one builder parameters file, got %v (%v)", params, err)
 	}
 
-	if data, err := os.ReadFile(params[0]); err != nil || string(data) != `{"xmss_leaves":"0:1023"}`+"\n" {
+	if data, err := os.ReadFile(params[0]); err != nil || string(data) != `{"leanvm":"0.24","xmss_leaves":"0:1023"}`+"\n" {
 		t.Fatalf("unexpected builder key parameters %q (%v)", data, err)
 	}
 }

@@ -13,11 +13,8 @@ const (
 )
 
 const (
-	// XMSSPubkeySize is the length of a leanXMSS public key: the root of its tree and
-	// its public parameter, 18 bytes each.
-	XMSSPubkeySize = 36
-	// VRFRootSize is the length of the root of a VRF tree.
-	VRFRootSize = 36
+	XMSSPubkeySize = 40
+	VRFRootSize    = 40
 )
 
 // PQKeyMaterial holds the post-quantum keys of a validator or builder. Builders have

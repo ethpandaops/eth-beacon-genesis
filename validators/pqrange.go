@@ -11,11 +11,6 @@ const pqFullRange = "full"
 
 // PQRange is an inclusive range of leaf indices of a leanXMSS key, or of slots of a
 // VRF key.
-//
-// The key of the full range, all 2^32 indices, is the one of the specification. A key
-// pruned to a smaller range is built in a time proportional to the range and is
-// another key than the full one and than the key of any other range: its public key
-// or root differs. The ranges are parameters of the network, like the chain ID.
 type PQRange struct {
 	First uint32
 	Last  uint32

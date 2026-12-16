@@ -21,41 +21,33 @@ import (
 )
 
 const (
-	// xmssRecordSize is the size of the record of an account in a key file: the
-	// leanXMSS public key followed by the VRF root, which is zero for builders.
 	xmssRecordSize    = XMSSPubkeySize + VRFRootSize
 	xmssKeyFileDomain = "leanxmss-erc8517-keys"
 	xmssKeyFileExt    = ".bin"
 	xmssParamsFileExt = ".json"
+
+	// PQKeyLeanVM is the leanVM release of the keys this tool reads and derives.
+	PQKeyLeanVM = "0.24"
 )
 
 // XMSSPubkeySource provides the leanXMSS public keys and VRF roots of the ERC-8517
-// accounts of a mnemonic: from the key files of a cache directory, from the same files
-// at a URL, and by deriving what is still missing.
-//
-// The key files are those `eth2-val-tools pq-keys` writes: <name>.bin holds one record
-// per account and <name>.json the ranges the keys were built over.
+// accounts of a mnemonic from the key files of eth2-val-tools pq-keys in a cache
+// directory or at a URL, and derives the missing ones.
 type XMSSPubkeySource struct {
 	CacheDir string
 	URL      string
 	ChainID  uint64
 
-	// XMSSLeaves is the range of leaves the leanXMSS keys of the network are built
-	// over, VRFSlots the range of slots of its VRF keys. A key over another range is
-	// another key. When nil, the range is taken from the parameters file of the key
-	// files, and missing keys cannot be derived without one.
 	XMSSLeaves *PQRange
 	VRFSlots   *PQRange
 }
 
-// pqKeyParams is the content of the parameters file next to a key file: the ranges its
-// keys were built over, as PQRange.String.
 type pqKeyParams struct {
+	LeanVM     string `json:"leanvm"`
 	XMSSLeaves string `json:"xmss_leaves"`
 	VRFSlots   string `json:"vrf_slots,omitempty"`
 }
 
-// pqKeyRanges are the ranges of the keys of one key file. A nil range is not known.
 type pqKeyRanges struct {
 	leaves *PQRange
 	slots  *PQRange
@@ -74,10 +66,16 @@ func (s *XMSSPubkeySource) fileName(seed []byte, role PQRole) string {
 	return s.fileBase(seed, role) + xmssKeyFileExt
 }
 
-// merge checks the ranges of a parameters file against the known ones, and adopts
-// those that are not known yet. Keys over other ranges are other keys, so a mismatch
-// is an error.
 func (r *pqKeyRanges) merge(params *pqKeyParams, origin string) error {
+	if params.LeanVM != PQKeyLeanVM {
+		release := params.LeanVM
+		if release == "" {
+			release = "unnamed (0.23 or older)"
+		}
+
+		return fmt.Errorf("%s holds keys of leanVM %s, expected %s", origin, release, PQKeyLeanVM)
+	}
+
 	for _, entry := range []struct {
 		name  string
 		value string
@@ -111,7 +109,7 @@ func (r *pqKeyRanges) params(role PQRole) *pqKeyParams {
 		return nil
 	}
 
-	params := &pqKeyParams{XMSSLeaves: r.leaves.String()}
+	params := &pqKeyParams{LeanVM: PQKeyLeanVM, XMSSLeaves: r.leaves.String()}
 	if role == PQRoleValidator {
 		params.VRFSlots = r.slots.String()
 	}
@@ -123,7 +121,6 @@ func (s *XMSSPubkeySource) paramsPath(seed []byte, role PQRole) string {
 	return filepath.Join(s.CacheDir, s.fileBase(seed, role)+xmssParamsFileExt)
 }
 
-// readCacheParams reads the parameters file of the cache, nil if there is none.
 func (s *XMSSPubkeySource) readCacheParams(seed []byte, role PQRole) (*pqKeyParams, error) {
 	data, err := os.ReadFile(s.paramsPath(seed, role))
 	if os.IsNotExist(err) {
@@ -142,7 +139,6 @@ func (s *XMSSPubkeySource) readCacheParams(seed []byte, role PQRole) (*pqKeyPara
 	return params, nil
 }
 
-// fetchParams fetches the parameters file of the URL, nil if there is none.
 func (s *XMSSPubkeySource) fetchParams(seed []byte, role PQRole) (*pqKeyParams, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -205,7 +201,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) (
 		}
 	}
 
-	missing := countMissing(keys)
+	missing := countMissing(keys, role)
 	cached := int(count) - missing //nolint:gosec // validator counts fit in int
 
 	if missing > 0 && s.URL != "" {
@@ -214,7 +210,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) (
 		}
 	}
 
-	fetched := missing - countMissing(keys)
+	fetched := missing - countMissing(keys, role)
 	derived := missing - fetched
 
 	if derived > 0 {
@@ -240,9 +236,6 @@ func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) (
 	return keys, nil
 }
 
-// fetchChecked fetches missing keys from the URL, unless its keys are over other
-// ranges than the network's. A URL that cannot be reached is not an error: the keys
-// are derived instead.
 func (s *XMSSPubkeySource) fetchChecked(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial, ranges *pqKeyRanges) error {
 	params, err := s.fetchParams(seed, role)
 	if err != nil {
@@ -265,7 +258,7 @@ func (s *XMSSPubkeySource) fetchChecked(seed []byte, role PQRole, start uint64, 
 }
 
 func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64, keys []PQKeyMaterial, ranges *pqKeyRanges) error {
-	total := countMissing(keys)
+	total := countMissing(keys, role)
 
 	if ranges.leaves == nil {
 		return fmt.Errorf("%d leanXMSS keys of %ss are not precomputed and the range of leaves to derive them over is not set (--xmss-leaves)", total, role)
@@ -287,7 +280,7 @@ func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64,
 	g.SetLimit(runtime.NumCPU())
 
 	for i := range keys {
-		if keys[i].XMSSPublicKey != [XMSSPubkeySize]byte{} {
+		if !keys[i].missing(role) {
 			continue
 		}
 
@@ -297,7 +290,7 @@ func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64,
 		}
 
 		g.Go(func() error {
-			if role == PQRoleValidator {
+			if role == PQRoleValidator && keys[i].VRFRoot == [VRFRootSize]byte{} {
 				vrfSeed, err := PQVRFSeed(accountSeed)
 				if err != nil {
 					return err
@@ -308,13 +301,15 @@ func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64,
 				}
 			}
 
-			xmssSeed, err := PQXMSSSeed(accountSeed)
-			if err != nil {
-				return err
-			}
+			if keys[i].XMSSPublicKey == [XMSSPubkeySize]byte{} {
+				xmssSeed, err := PQXMSSSeed(accountSeed)
+				if err != nil {
+					return err
+				}
 
-			if keys[i].XMSSPublicKey, err = XMSSPublicKey(xmssSeed, *ranges.leaves); err != nil {
-				return err
+				if keys[i].XMSSPublicKey, err = XMSSPublicKey(xmssSeed, *ranges.leaves); err != nil {
+					return err
+				}
 			}
 
 			if done := derived.Add(1); done%10 == 0 {
@@ -328,11 +323,15 @@ func (s *XMSSPubkeySource) deriveMissing(seed []byte, role PQRole, start uint64,
 	return g.Wait()
 }
 
-func countMissing(keys []PQKeyMaterial) int {
+func (k *PQKeyMaterial) missing(role PQRole) bool {
+	return k.XMSSPublicKey == [XMSSPubkeySize]byte{} || (role == PQRoleValidator && k.VRFRoot == [VRFRootSize]byte{})
+}
+
+func countMissing(keys []PQKeyMaterial, role PQRole) int {
 	missing := 0
 
 	for i := range keys {
-		if keys[i].XMSSPublicKey == [XMSSPubkeySize]byte{} {
+		if keys[i].missing(role) {
 			missing++
 		}
 	}
@@ -340,11 +339,29 @@ func countMissing(keys []PQKeyMaterial) int {
 	return missing
 }
 
-func fillMissing(keys []PQKeyMaterial, data []byte) {
+func fillMissing(keys []PQKeyMaterial, role PQRole, data []byte) {
 	for i := range keys {
-		if keys[i].XMSSPublicKey == [XMSSPubkeySize]byte{} && len(data) >= (i+1)*xmssRecordSize {
-			copy(keys[i].XMSSPublicKey[:], data[i*xmssRecordSize:])
-			copy(keys[i].VRFRoot[:], data[i*xmssRecordSize+XMSSPubkeySize:])
+		if !keys[i].missing(role) || len(data) < (i+1)*xmssRecordSize {
+			continue
+		}
+
+		var record PQKeyMaterial
+
+		copy(record.XMSSPublicKey[:], data[i*xmssRecordSize:])
+		copy(record.VRFRoot[:], data[i*xmssRecordSize+XMSSPubkeySize:])
+
+		if record.XMSSPublicKey == [XMSSPubkeySize]byte{} {
+			continue
+		}
+
+		if keys[i].XMSSPublicKey == [XMSSPubkeySize]byte{} {
+			keys[i].XMSSPublicKey = record.XMSSPublicKey
+		} else if keys[i].XMSSPublicKey != record.XMSSPublicKey {
+			continue
+		}
+
+		if role == PQRoleValidator {
+			keys[i].VRFRoot = record.VRFRoot
 		}
 	}
 }
@@ -368,7 +385,7 @@ func (s *XMSSPubkeySource) readCache(seed []byte, role PQRole, start uint64, key
 		return err
 	}
 
-	fillMissing(keys, data[:n])
+	fillMissing(keys, role, data[:n])
 
 	return nil
 }
@@ -443,7 +460,7 @@ func (s *XMSSPubkeySource) fetch(seed []byte, role PQRole, start uint64, keys []
 		return fmt.Errorf("unexpected status %s for %s", resp.Status, req.URL)
 	}
 
-	fillMissing(keys, data)
+	fillMissing(keys, role, data)
 
 	return nil
 }

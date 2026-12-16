@@ -8,8 +8,7 @@ import (
 	leanpq "leanvm.org/go"
 )
 
-// shake36 is the first 36 bytes of SHAKE256, the hash of the VRF tree.
-func shake36(data ...[]byte) (out [36]byte) {
+func shake40(data ...[]byte) (out [40]byte) {
 	h := sha3.NewShake256()
 	for _, d := range data {
 		_, _ = h.Write(d)
@@ -20,8 +19,6 @@ func shake36(data ...[]byte) (out [36]byte) {
 	return out
 }
 
-// TestVRFRootMatchesSpec checks that the specification's is_valid_vrf_proof accepts a
-// proof of the key a VRF root is derived from.
 func TestVRFRootMatchesSpec(t *testing.T) {
 	const (
 		vrfTreeDepth = 32
@@ -51,14 +48,14 @@ func TestVRFRootMatchesSpec(t *testing.T) {
 
 	binary.LittleEndian.PutUint64(index[:], slot)
 
-	value := shake36([]byte("VRF_LEAF"), proof[:36], index[:])
+	value := shake40([]byte("VRF_LEAF"), proof[:40], index[:])
 
 	for height := range vrfTreeDepth {
-		sibling := proof[36*(height+1) : 36*(height+2)]
+		sibling := proof[40*(height+1) : 40*(height+2)]
 		if slot>>height&1 == 1 {
-			value = shake36(sibling, value[:])
+			value = shake40(sibling, value[:])
 		} else {
-			value = shake36(value[:], sibling)
+			value = shake40(value[:], sibling)
 		}
 	}
 
