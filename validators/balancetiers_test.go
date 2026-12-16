@@ -9,6 +9,7 @@ import (
 var testBalanceTierLimits = BalanceTierLimits{
 	EffectiveBalanceIncrement:  1_000_000_000,
 	MinActivationBalance:       32_000_000_000,
+	MaxEffectiveBalance:        32_000_000_000,
 	MaxEffectiveBalanceElectra: 2_048_000_000_000,
 	ElectraActive:              true,
 }
@@ -163,6 +164,17 @@ func TestApplyBalanceTiersValidation(t *testing.T) {
 
 	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x02), tiers, 25, 1, preElectra); err == nil {
 		t.Fatal("expected a tier above 32 ETH to be refused for 0x02 validators before electra")
+	}
+
+	customMax := testBalanceTierLimits
+	customMax.MaxEffectiveBalance = 64_000_000_000
+
+	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x01), tiers, 25, 1, customMax); err != nil {
+		t.Fatalf("expected a tier up to MAX_EFFECTIVE_BALANCE to be accepted for 0x01 validators, got %v", err)
+	}
+
+	if _, err = ParseBalanceTiers("32-18446744073.8"); err == nil {
+		t.Fatal("expected a balance that overflows uint64 gwei to be refused")
 	}
 
 	highTiers, err := ParseBalanceTiers("2000-2049")

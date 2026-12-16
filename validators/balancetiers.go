@@ -28,6 +28,7 @@ type BalanceTier struct {
 type BalanceTierLimits struct {
 	EffectiveBalanceIncrement  uint64
 	MinActivationBalance       uint64
+	MaxEffectiveBalance        uint64
 	MaxEffectiveBalanceElectra uint64
 	ElectraActive              bool
 }
@@ -112,6 +113,10 @@ func parseETH(s string) (uint64, error) {
 			return 0, fmt.Errorf("%q is not a balance in ETH", s)
 		}
 
+		if fracGwei > 1<<64-1-gwei {
+			return 0, fmt.Errorf("%q is not a balance in ETH", s)
+		}
+
 		gwei += fracGwei
 	}
 
@@ -189,7 +194,7 @@ func ApplyBalanceTiers(vals []*Validator, tiers []BalanceTier, chunkSize, seed u
 			continue
 		}
 
-		maxBalance := limits.MinActivationBalance
+		maxBalance := limits.MaxEffectiveBalance
 		if limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02 {
 			maxBalance = limits.MaxEffectiveBalanceElectra
 		}

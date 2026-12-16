@@ -328,6 +328,7 @@ func applyBalanceTiers(cmd *cli.Command, clConfig *beaconconfig.Config, vals []*
 	limits := validators.BalanceTierLimits{
 		EffectiveBalanceIncrement:  clConfig.GetUintDefault("EFFECTIVE_BALANCE_INCREMENT", 1_000_000_000),
 		MinActivationBalance:       clConfig.GetUintDefault("MIN_ACTIVATION_BALANCE", 32_000_000_000),
+		MaxEffectiveBalance:        clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE", 32_000_000_000),
 		MaxEffectiveBalanceElectra: clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000),
 		ElectraActive:              electraSet && electraEpoch == 0,
 	}
