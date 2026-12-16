@@ -18,7 +18,7 @@ import (
 	e2util "github.com/wealdtech/go-eth2-util"
 )
 
-func GenerateValidatorsByMnemonic(mnemonicsConfigPath string) ([]*Validator, error) {
+func GenerateValidatorsByMnemonic(mnemonicsConfigPath string, xmssPubkeys *XMSSPubkeySource) ([]*Validator, error) {
 	mnemonics, err := loadMnemonics(mnemonicsConfigPath)
 	if err != nil {
 		return nil, err
@@ -125,11 +125,27 @@ func GenerateValidatorsByMnemonic(mnemonicsConfigPath string) ([]*Validator, err
 			})
 		}
 
-		offset += mnemonicSrc.Count
-
 		if err := g.Wait(); err != nil {
 			return nil, err
 		}
+
+		if xmssPubkeys != nil && mnemonicSrc.Count > 0 {
+			role := PQRoleValidator
+			if validators[offset].WithdrawalCredentials[0] == BuilderWithdrawalPrefix {
+				role = PQRoleBuilder
+			}
+
+			keys, err := xmssPubkeys.keys(seed, role, mnemonicSrc.Start, mnemonicSrc.Count)
+			if err != nil {
+				return nil, err
+			}
+
+			for i := range keys {
+				validators[offset+uint64(i)].PQKeys = &keys[i]
+			}
+		}
+
+		offset += mnemonicSrc.Count
 	}
 
 	return validators, nil
