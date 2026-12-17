@@ -99,6 +99,11 @@ var (
 		Usage: "Slots the VRF keys of the validators of the network are built over: first:last, both included, or full. A key over another range has another root. Needed to derive VRF roots that are not precomputed, and checked against the ranges of precomputed key files",
 	}
 
+	seedPQRegistrationsFlag = &cli.BoolFlag{
+		Name:  "seed-pq-registrations",
+		Usage: "Seed a heze genesis with a finalized pq registration for every validator with execution withdrawal credentials and every builder, from their leanXMSS keys and VRF roots, so a network that schedules PQ_FORK_EPOCH later keeps them at the upgrade. Derives both the BLS and the pq keys of mnemonic validators",
+	}
+
 	quietFlag = &cli.BoolFlag{
 		Name:    "quiet",
 		Aliases: []string{"q"},
@@ -119,7 +124,7 @@ var (
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
 					balanceTiersFlag, balanceTierChunkFlag, balanceSeedFlag,
 					xmssPubkeyCacheFlag, xmssPubkeyURLFlag, xmssLeavesFlag, vrfSlotsFlag,
-					quietFlag,
+					seedPQRegistrationsFlag, quietFlag,
 				},
 				Action:    runDevnet,
 				UsageText: "eth-beacon-genesis beaconchain [options]",
@@ -183,7 +188,14 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	var xmssPubkeys *validators.XMSSPubkeySource
 
-	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == spec.DataVersionPQ
+	seedPQRegistrations := cmd.Bool(seedPQRegistrationsFlag.Name)
+	if seedPQRegistrations {
+		if seedErr := beaconchain.CheckPQRegistrationSeeding(clConfig); seedErr != nil {
+			return seedErr
+		}
+	}
+
+	withPQKeys := beaconchain.GetGenesisForkVersion(clConfig) == spec.DataVersionPQ || seedPQRegistrations
 	if withPQKeys {
 		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
 		if !ok {
@@ -204,7 +216,13 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 
-		logrus.Infof("genesis fork is pq, loading leanXMSS keys and VRF roots for mnemonic validators")
+		if seedPQRegistrations {
+			xmssPubkeys.WithBLSKeys = true
+
+			logrus.Infof("seeding pq registrations, loading BLS keys and leanXMSS keys and VRF roots for mnemonic validators")
+		} else {
+			logrus.Infof("genesis fork is pq, loading leanXMSS keys and VRF roots for mnemonic validators")
+		}
 	}
 
 	var clValidators []*validators.Validator
@@ -252,7 +270,7 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	if xmssPubkeys == nil {
+	if xmssPubkeys == nil || xmssPubkeys.WithBLSKeys {
 		pubkeyMap := make(map[phase0.BLSPubKey]bool)
 
 		for idx, val := range clValidators {
@@ -309,6 +327,15 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	builder := beaconchain.NewGenesisBuilder(elGenesis, clConfig)
 	builder.AddValidators(clValidators)
+
+	if seedPQRegistrations {
+		seeder, ok := builder.(interface{ SeedPQRegistrations() })
+		if !ok {
+			return fmt.Errorf("--%s needs a heze genesis", seedPQRegistrationsFlag.Name)
+		}
+
+		seeder.SeedPQRegistrations()
+	}
 
 	if shadowForkBlock != "" || shadowForkRPC != "" {
 		var gensisBlock *types.Block

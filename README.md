@@ -48,6 +48,7 @@ eth-genesis-state-generator beaconchain \
 - `--xmss-pubkey-url`: Base URL to fetch precomputed leanXMSS public keys and VRF roots from
 - `--xmss-leaves`: Leaves the leanXMSS keys of the network are built over (`first:last` or `full`)
 - `--vrf-slots`: Slots the VRF keys of the network are built over (`first:last` or `full`)
+- `--seed-pq-registrations`: Seed a Heze genesis that schedules `PQ_FORK_EPOCH` later with a finalized PQ registration for each validator and builder (see [Upgrading to `pq` after genesis](#upgrading-to-pq-after-genesis))
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
 - `--balance-tiers`: Genesis balance tiers in ETH, `<min>-<max>[:<weight>],...` (see [Balance Tiers](#balance-tiers))
 - `--balance-tier-chunk`: Number of consecutive validators that get balances from the same tier (default `25`)
@@ -134,6 +135,15 @@ eth-genesis-state-generator beaconchain \
 - Validators from `--additional-validators` carry their keys in two extra columns: `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`; builders leave out the VRF root.
 - A key is built over a range: `--xmss-leaves` is the range of leaves a leanXMSS key signs at, `--vrf-slots` the range of slots a VRF key proves, both `first:last` with both ends included, or `full`. A key over another range is another key, so the ranges are parameters of the network.
 - Keys are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads. `--xmss-pubkey-cache <dir>` reads and stores them in `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`), where the record of account `i` is the 80 bytes at offset `80*i` (40-byte public key, then 40-byte VRF root, zero for builders) and the fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)`, in hex. The `.json` file of the same name holds the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. `--xmss-pubkey-url <base url>` fetches the needed range of the same file from a remote location. What is still missing is derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges. Key files of another leanVM release or over other ranges than the given ones are refused.
+
+#### Upgrading to `pq` after genesis
+
+The upgrade to `pq` (Izar's `compute_validators` and `compute_builders`) exits every validator and builder without a finalized PQ registration, so a network with a Heze genesis and a later `PQ_FORK_EPOCH` loses its whole validator set at the upgrade unless the validators register first, through the EIP-8483 contracts. `--seed-pq-registrations` writes those registrations into the genesis state instead, at slot `0`, so they count as finalized from the start:
+
+- Each validator with execution (`0x01` or `0x02`) withdrawal credentials registers itself (`target_index` is its own index) with its leanXMSS public key and VRF root as `pq_data`, and `sweep_threshold` `0`, which keeps the threshold its credentials carry. Validators with `0x00` credentials have no withdrawal address to register from and are left out: the upgrade exits them.
+- Each builder registers its leanXMSS public key.
+- The keys come from the same sources as on a `pq` genesis (mnemonics, `--xmss-pubkey-cache`/`--xmss-pubkey-url`, the extra columns of `--additional-validators`), and the BLS keys are derived as well, since the validators sign with BLS until the upgrade. A validator without PQ keys is not registered.
+- The genesis fork must be Heze and `PQ_FORK_EPOCH` must schedule the upgrade after genesis, else the flag is refused.
 
 ## Development
 

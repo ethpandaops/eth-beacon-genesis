@@ -101,7 +101,11 @@ var expectedExecutionPayloadBidJSONKeys = []string{
 func newTestHezeConfig(t *testing.T, preset string) *beaconconfig.Config {
 	t.Helper()
 
-	cfgYAML := fmt.Sprintf(`PRESET_BASE: %q
+	return loadTestConfig(t, testHezeConfigYAML(preset))
+}
+
+func testHezeConfigYAML(preset string) string {
+	return fmt.Sprintf(`PRESET_BASE: %q
 CONFIG_NAME: "hegota-test"
 MIN_GENESIS_ACTIVE_VALIDATOR_COUNT: 16
 MIN_GENESIS_TIME: 1700000000
@@ -124,8 +128,6 @@ GLOAS_FORK_EPOCH: 0
 HEZE_FORK_VERSION: 0x08000000
 HEZE_FORK_EPOCH: 0
 `, preset)
-
-	return loadTestConfig(t, cfgYAML)
 }
 
 func newTestGloasConfig(t *testing.T, preset string) *beaconconfig.Config {

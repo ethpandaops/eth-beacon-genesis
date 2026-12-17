@@ -27,6 +27,8 @@ type hezeBuilder struct {
 	dynSsz          *dynssz.DynSsz
 	shadowForkBlock *types.Block
 	validators      []*validators.Validator
+
+	seedPQRegistrations bool
 }
 
 func NewHezeBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
@@ -43,6 +45,70 @@ func (b *hezeBuilder) SetShadowForkBlock(block *types.Block) {
 
 func (b *hezeBuilder) AddValidators(val []*validators.Validator) {
 	b.validators = append(b.validators, val...)
+}
+
+// SeedPQRegistrations makes the genesis hold a PQ registration for every validator and
+// builder that carries PQ keys, written at slot 0 and so finalized from the start: what
+// registering through the EIP-8483 contracts before genesis would leave in the state. The
+// upgrade to pq (Izar's compute_validators and compute_builders) exits whoever is not
+// registered, so without this a devnet that schedules pq after a heze genesis loses every
+// validator at the upgrade. A validator registers itself (target_index is its own index) and
+// keeps the sweep threshold of its credentials (sweep_threshold 0). Validators with BLS (0x00)
+// withdrawal credentials are left out: a registration request comes from the withdrawal
+// address, which they have none of, and the upgrade exits them.
+func (b *hezeBuilder) SeedPQRegistrations() {
+	b.seedPQRegistrations = true
+}
+
+// CheckPQRegistrationSeeding refuses to seed pq registrations into a config they would mean
+// nothing in: the genesis must be heze (an earlier one has no registration lists, a pq one no
+// upgrade left) and PQ_FORK_EPOCH must schedule the upgrade after it.
+func CheckPQRegistrationSeeding(cfg *beaconconfig.Config) error {
+	if fork := GetGenesisForkVersion(cfg); fork != spec.DataVersionHeze {
+		return fmt.Errorf("pq registrations can only be seeded into a heze genesis, the genesis fork is %s", fork)
+	}
+
+	farFutureEpoch := cfg.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615)
+	if epoch, found := cfg.GetUint("PQ_FORK_EPOCH"); !found || epoch == 0 || epoch == farFutureEpoch {
+		return fmt.Errorf("pq registrations are seeded for an upgrade to pq after genesis, but PQ_FORK_EPOCH does not schedule one")
+	}
+
+	return nil
+}
+
+// pqRegistrations returns the registrations SeedPQRegistrations asks for.
+func pqRegistrations(vals, builders []*validators.Validator) ([]*heze.ValidatorPQRegistration, []*heze.BuilderPQRegistration) {
+	validatorRegistrations := []*heze.ValidatorPQRegistration{}
+
+	for index, val := range vals {
+		if val.PQKeys == nil || val.WithdrawalCredentials[0] == 0x00 {
+			continue
+		}
+
+		registration := &heze.ValidatorPQRegistration{
+			ValidatorIndex: phase0.ValidatorIndex(index),
+			TargetIndex:    phase0.ValidatorIndex(index),
+		}
+		copy(registration.PQData[:validators.XMSSPubkeySize], val.PQKeys.XMSSPublicKey[:])
+		copy(registration.PQData[validators.XMSSPubkeySize:], val.PQKeys.VRFRoot[:])
+
+		validatorRegistrations = append(validatorRegistrations, registration)
+	}
+
+	builderRegistrations := []*heze.BuilderPQRegistration{}
+
+	for _, builder := range builders {
+		if builder.PQKeys == nil {
+			continue
+		}
+
+		registration := &heze.BuilderPQRegistration{BuilderPubkey: builder.PublicKey}
+		copy(registration.PQData[:], builder.PQKeys.XMSSPublicKey[:])
+
+		builderRegistrations = append(builderRegistrations, registration)
+	}
+
+	return validatorRegistrations, builderRegistrations
 }
 
 func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
@@ -173,6 +239,13 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,
+	}
+
+	if b.seedPQRegistrations {
+		genesisState.ValidatorPQRegistrations, genesisState.BuilderPQRegistrations = pqRegistrations(genesisVals, genesisBuilders)
+
+		logrus.Infof("seeded pq registrations: %d of %d validators, %d of %d builders",
+			len(genesisState.ValidatorPQRegistrations), len(genesisVals), len(genesisState.BuilderPQRegistrations), len(genesisBuilders))
 	}
 
 	versionedState := &spec.VersionedBeaconState{

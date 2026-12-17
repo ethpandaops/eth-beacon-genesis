@@ -40,6 +40,10 @@ type XMSSPubkeySource struct {
 
 	XMSSLeaves *PQRange
 	VRFSlots   *PQRange
+
+	// WithBLSKeys derives the BLS keys of mnemonic validators too, for a genesis before pq
+	// that seeds pq registrations: its validators sign with BLS until the upgrade.
+	WithBLSKeys bool
 }
 
 type pqKeyParams struct {
