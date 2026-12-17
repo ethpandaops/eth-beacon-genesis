@@ -88,30 +88,45 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("failed to compute genesis block body root: %w", err)
 	}
 
+	// pq is built on izar (upgrade_to_pq takes an izar state), so the genesis state names izar's
+	// version as the previous one, as the pyspec's genesis does. The field is in the state root.
+	izarForkVersion, found := b.clConfig.GetBytes("IZAR_FORK_VERSION")
+	if !found || len(izarForkVersion) != 4 {
+		return nil, fmt.Errorf("a pq genesis needs IZAR_FORK_VERSION (4 bytes): it is the state's previous fork version")
+	}
+
+	fork := GetStateForkConfig(spec.DataVersionPQ, b.clConfig)
+	fork.PreviousVersion = phase0.Version(izarForkVersion)
+
 	genesisBuilders, genesisVals := beaconutils.SeparateBuildersFromValidators(b.validators)
 
-	registry, _, err := beaconutils.GetGenesisValidatorsProgressive(b.clConfig, genesisVals)
+	// Izar's get_validator_from_deposit, which pq keeps: the threshold in the withdrawal
+	// credentials sets max_effective_balance, and the effective balances it caps are the ones
+	// the lookahead, the attesting sets and the PTC window are drawn on.
+	records, err := beaconutils.GetGenesisValidatorsIzar(b.clConfig, genesisVals)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get genesis validators: %w", err)
 	}
 
-	effectiveBalanceIncrement := phase0.Gwei(b.clConfig.GetUintDefault("EFFECTIVE_BALANCE_INCREMENT", 1_000_000_000))
-	for _, validator := range registry {
-		validator.EffectiveBalance -= validator.EffectiveBalance % effectiveBalanceIncrement
-	}
+	registry := beaconutils.PhaseZeroValidators(records)
 
-	clValidators := make([]*pq.Validator, len(registry))
-	for i, validator := range registry {
+	clValidators := make([]*pq.Validator, len(records))
+	for i, record := range records {
+		var executionAddress bellatrix.ExecutionAddress
+		copy(executionAddress[:], record.WithdrawalCredentials[12:32])
+
 		clValidators[i] = &pq.Validator{
+			ValidatorVersion:           0,
 			PublicKey:                  genesisVals[i].PQKeys.XMSSPublicKey,
 			VRFRoot:                    genesisVals[i].PQKeys.VRFRoot,
-			WithdrawalCredentials:      validator.WithdrawalCredentials,
-			EffectiveBalance:           validator.EffectiveBalance,
-			Slashed:                    validator.Slashed,
-			ActivationEligibilityEpoch: validator.ActivationEligibilityEpoch,
-			ActivationEpoch:            validator.ActivationEpoch,
-			ExitEpoch:                  validator.ExitEpoch,
-			WithdrawableEpoch:          validator.WithdrawableEpoch,
+			ExecutionAddress:           executionAddress,
+			MaxEffectiveBalance:        record.MaxEffectiveBalance,
+			EffectiveBalance:           record.EffectiveBalance,
+			Slashed:                    record.Slashed,
+			ActivationEligibilityEpoch: record.ActivationEligibilityEpoch,
+			ActivationEpoch:            record.ActivationEpoch,
+			ExitEpoch:                  record.ExitEpoch,
+			WithdrawableEpoch:          record.WithdrawableEpoch,
 		}
 	}
 
@@ -136,7 +151,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		}
 	}
 
-	proposers, err := beaconutils.GetGenesisProposers(b.clConfig, registry, phase0.Hash32(genesisBlockHash))
+	proposers, err := beaconutils.GetGenesisProposersIzar(b.clConfig, registry, phase0.Hash32(genesisBlockHash))
 	if err != nil {
 		return nil, fmt.Errorf("failed to calculate proposer lookahead: %w", err)
 	}
@@ -184,7 +199,7 @@ func (b *pqBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	state := &pq.BeaconState{
 		GenesisTime:           minGenesisTime + genesisDelay,
 		GenesisValidatorsRoot: validatorsRoot,
-		Fork:                  GetStateForkConfig(spec.DataVersionPQ, b.clConfig),
+		Fork:                  fork,
 		LatestBlockHeader: &phase0.BeaconBlockHeader{
 			BodyRoot: genesisBlockBodyRoot,
 		},

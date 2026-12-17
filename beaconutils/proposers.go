@@ -9,8 +9,21 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
-// GetGenesisProposers returns the proposer indices for the first 2 epochs
+// GetGenesisProposers returns the proposer indices for the first 2 epochs, sampled against
+// Electra's MAX_EFFECTIVE_BALANCE_ELECTRA as fulu, gloas and heze do.
 func GetGenesisProposers(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32) ([]phase0.ValidatorIndex, error) {
+	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
+
+	return getGenesisProposers(clConfig, validators, genesisBlockHash, maxEffectiveBalance)
+}
+
+// GetGenesisProposersIzar returns the proposer indices for the first 2 epochs, sampled against
+// MAX_EFFECTIVE_BALANCE_IZAR, the cap Izar's compute_balance_weighted_selection reads (pq keeps it).
+func GetGenesisProposersIzar(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32) ([]phase0.ValidatorIndex, error) {
+	return getGenesisProposers(clConfig, validators, genesisBlockHash, MaxEffectiveBalanceIzar(clConfig))
+}
+
+func getGenesisProposers(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32, maxEffectiveBalance uint64) ([]phase0.ValidatorIndex, error) {
 	// Get configuration values
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	totalSlots := slotsPerEpoch * 2 // First 2 epochs
@@ -32,14 +45,14 @@ func GetGenesisProposers(clConfig *beaconconfig.Config, validators []*phase0.Val
 	proposers := make([]phase0.ValidatorIndex, totalSlots)
 
 	for slot := uint64(0); slot < totalSlots; slot++ {
-		proposers[slot] = computeProposerIndex(clConfig, validators, activeIndices, phase0.Slot(slot), genesisBlockHash)
+		proposers[slot] = computeProposerIndex(clConfig, validators, activeIndices, phase0.Slot(slot), genesisBlockHash, maxEffectiveBalance)
 	}
 
 	return proposers, nil
 }
 
 // computeProposerIndex calculates the proposer for a given slot
-func computeProposerIndex(clConfig *beaconconfig.Config, validators []*phase0.Validator, activeIndices []phase0.ValidatorIndex, slot phase0.Slot, genesisBlockHash phase0.Hash32) phase0.ValidatorIndex {
+func computeProposerIndex(clConfig *beaconconfig.Config, validators []*phase0.Validator, activeIndices []phase0.ValidatorIndex, slot phase0.Slot, genesisBlockHash phase0.Hash32, maxEffectiveBalance uint64) phase0.ValidatorIndex {
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	epoch := phase0.Epoch(uint64(slot) / slotsPerEpoch)
 
@@ -63,9 +76,8 @@ func computeProposerIndex(clConfig *beaconconfig.Config, validators []*phase0.Va
 
 	activeCount := uint64(len(activeIndices))
 
-	// We can safely assume that electra is always activated because the proposer calculation is needed for fulu onwards only
-	// use 16-bit random values according to electra specs
-	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
+	// The proposer calculation is needed from fulu onwards only, so the 16-bit random values of
+	// electra's compute_balance_weighted_selection apply; the caller passes the fork's cap.
 	maxRandomValue := uint64(65535) // 2^16 - 1
 
 	for i := uint64(0); ; i++ {

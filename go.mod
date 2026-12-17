@@ -76,3 +76,5 @@ require (
 	gopkg.in/cenkalti/backoff.v1 v1.1.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
+
+replace github.com/ethpandaops/go-eth2-client => github.com/lambdaclass/go-eth2-client v0.1.15-0.20261217222148-7ce934286eb6
