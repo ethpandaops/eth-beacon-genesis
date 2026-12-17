@@ -31,6 +31,8 @@ func TestGetGenesisValidatorsIzarMatchesPyspec(t *testing.T) {
 		{"threshold at the cap", 0x02, 8192, 32_000_000_000, 8_192_000_000_000, 32_000_000_000, true},
 		{"threshold at MIN_ACTIVATION_BALANCE", 0x02, 32, 32_900_000_000, 32_000_000_000, 32_000_000_000, true},
 		{"0x01 below MIN_ACTIVATION_BALANCE", 0x01, 0, 31_900_000_000, 8_192_000_000_000, 31_000_000_000, false},
+		{"0x01 threshold 40 ETH", 0x01, 40, 50_000_000_000, 40_000_000_000, 40_000_000_000, true},
+		{"0x00 credentials with an in-range threshold", 0x00, 64, 70_300_000_000, 64_000_000_000, 64_000_000_000, true},
 	}
 
 	vals := make([]*validators.Validator, len(tests))

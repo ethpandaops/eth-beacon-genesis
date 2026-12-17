@@ -52,10 +52,12 @@ func (b *hezeBuilder) AddValidators(val []*validators.Validator) {
 // registering through the EIP-8483 contracts before genesis would leave in the state. The
 // upgrade to pq (Izar's compute_validators and compute_builders) exits whoever is not
 // registered, so without this a devnet that schedules pq after a heze genesis loses every
-// validator at the upgrade. A validator registers itself (target_index is its own index) and
-// keeps the sweep threshold of its credentials (sweep_threshold 0). Validators with BLS (0x00)
-// withdrawal credentials are left out: a registration request comes from the withdrawal
-// address, which they have none of, and the upgrade exits them.
+// validator at the upgrade. A validator registers itself (target_index is its own index) with
+// sweep_threshold 0, which the upgrade (get_upgrade_sweep_threshold) reads as out of range: the
+// validator keeps heze's maximum effective balance for its credentials, 2,048 ETH for 0x02 and
+// 32 ETH for 0x01. Validators with BLS (0x00) withdrawal credentials are left out: a
+// registration request comes from the withdrawal address, which they have none of, and the
+// upgrade exits them.
 func (b *hezeBuilder) SeedPQRegistrations() {
 	b.seedPQRegistrations = true
 }
