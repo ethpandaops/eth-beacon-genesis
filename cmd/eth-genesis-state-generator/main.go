@@ -15,6 +15,7 @@ import (
 
 	"github.com/ethpandaops/eth-beacon-genesis/beaconchain"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
+	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
 	"github.com/ethpandaops/eth-beacon-genesis/buildinfo"
 	"github.com/ethpandaops/eth-beacon-genesis/eth1"
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
@@ -401,6 +402,13 @@ func applyBalanceTiers(cmd *cli.Command, clConfig *beaconconfig.Config, vals []*
 		MaxEffectiveBalance:        clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE", 32_000_000_000),
 		MaxEffectiveBalanceElectra: clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000),
 		ElectraActive:              electraSet && electraEpoch == 0,
+	}
+
+	if beaconchain.GetGenesisForkVersion(clConfig) == spec.DataVersionPQ {
+		// pq keeps Izar's record, whose cap is the sweep threshold in the credentials.
+		limits.MaxEffectiveBalanceOf = func(withdrawalCredentials []byte) uint64 {
+			return uint64(beaconutils.IzarSweepThreshold(clConfig, withdrawalCredentials))
+		}
 	}
 
 	chunk := cmd.Uint64(balanceTierChunkFlag.Name)

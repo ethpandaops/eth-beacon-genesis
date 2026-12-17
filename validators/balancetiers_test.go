@@ -166,6 +166,24 @@ func TestApplyBalanceTiersValidation(t *testing.T) {
 		t.Fatal("expected a tier above 32 ETH to be refused for 0x02 validators before electra")
 	}
 
+	izar := testBalanceTierLimits
+	izar.MaxEffectiveBalanceOf = func([]byte) uint64 { return 8_192_000_000_000 }
+
+	bigTier, err := ParseBalanceTiers("2048-4096")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x01), bigTier, 25, 1, izar); err != nil {
+		t.Fatalf("expected a tier up to the credentials' Izar threshold to be accepted for 0x01 validators, got %v", err)
+	}
+
+	izar.MaxEffectiveBalanceOf = func([]byte) uint64 { return 3_000_000_000_000 }
+
+	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x02), bigTier, 25, 1, izar); err == nil {
+		t.Fatal("expected a tier above the credentials' Izar threshold to be refused")
+	}
+
 	customMax := testBalanceTierLimits
 	customMax.MaxEffectiveBalance = 64_000_000_000
 
