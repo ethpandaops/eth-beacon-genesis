@@ -100,7 +100,8 @@ func GetGenesisAttestingSets(clConfig *beaconconfig.Config, validators []*phase0
 	orbitSize := clConfig.GetUintDefault("ORBIT_SIZE", 1024)
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	farFutureEpoch := phase0.Epoch(clConfig.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615))
-	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
+	// get_core_rank ranks by the gap to MAX_EFFECTIVE_BALANCE_IZAR.
+	maxEffectiveBalance := MaxEffectiveBalanceIzar(clConfig)
 	domainOrbit := clConfig.GetBytesDefault("DOMAIN_ORBIT", []byte{0x12, 0x00, 0x00, 0x00})
 
 	shuffleRoundCount := clConfig.GetUintDefault("SHUFFLE_ROUND_COUNT", 90)

@@ -31,6 +31,9 @@ type BalanceTierLimits struct {
 	MaxEffectiveBalance        uint64
 	MaxEffectiveBalanceElectra uint64
 	ElectraActive              bool
+	// MaxEffectiveBalanceOf, when set, gives each validator's cap from its withdrawal
+	// credentials instead, as from Izar on: the sweep threshold its credentials carry.
+	MaxEffectiveBalanceOf func(withdrawalCredentials []byte) uint64
 }
 
 // BalanceTierSummary describes the balances a tier assigned.
@@ -195,7 +198,9 @@ func ApplyBalanceTiers(vals []*Validator, tiers []BalanceTier, chunkSize, seed u
 		}
 
 		maxBalance := limits.MaxEffectiveBalance
-		if limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02 {
+		if limits.MaxEffectiveBalanceOf != nil {
+			maxBalance = limits.MaxEffectiveBalanceOf(val.WithdrawalCredentials)
+		} else if limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02 {
 			maxBalance = limits.MaxEffectiveBalanceElectra
 		}
 

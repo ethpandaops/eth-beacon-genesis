@@ -38,6 +38,8 @@ GLOAS_FORK_VERSION: 0x07000000
 GLOAS_FORK_EPOCH: 0
 HEZE_FORK_VERSION: 0x08000000
 HEZE_FORK_EPOCH: 0
+IZAR_FORK_VERSION: 0x09000000
+IZAR_FORK_EPOCH: 0
 PQ_FORK_VERSION: 0xef000000
 PQ_FORK_EPOCH: 0
 `)
@@ -98,8 +100,8 @@ func TestPQGenesisState(t *testing.T) {
 				t.Fatalf("unexpected state version %s", versioned.Version)
 			}
 
-			if state.Fork.CurrentVersion != [4]byte{0xef, 0, 0, 0} || state.Fork.PreviousVersion != [4]byte{0x08, 0, 0, 0} {
-				t.Errorf("unexpected fork %+v: pq builds on heze", state.Fork)
+			if state.Fork.CurrentVersion != [4]byte{0xef, 0, 0, 0} || state.Fork.PreviousVersion != [4]byte{0x09, 0, 0, 0} {
+				t.Errorf("unexpected fork %+v: pq builds on izar", state.Fork)
 			}
 
 			if len(state.Validators) != 64 || len(state.Builders) != 2 {
@@ -121,7 +123,7 @@ func TestPQGenesisState(t *testing.T) {
 
 			for slot, ptc := range state.PTCWindow {
 				if len(ptc) != test.ptcSize {
-					t.Fatalf("ptc of window slot %d has %d members, want PTC_SIZE_PQ %d", slot, len(ptc), test.ptcSize)
+					t.Fatalf("ptc of window slot %d has %d members, want PTC_SIZE_IZAR %d", slot, len(ptc), test.ptcSize)
 				}
 			}
 

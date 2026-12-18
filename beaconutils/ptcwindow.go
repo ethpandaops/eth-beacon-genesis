@@ -35,15 +35,18 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 		activeByEpoch[e] = activeIndices
 	}
 
-	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, activeByEpoch, false)
+	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
+
+	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, maxEffectiveBalance, activeByEpoch, false)
 }
 
 // GetGenesisPTCWindowPQ computes the PTC window of a pq genesis state: committees of
-// PTC_SIZE_PQ members, drawn from the beacon committees of the attesting sets of the
-// genesis epoch and the next.
+// PTC_SIZE_IZAR members, drawn from the beacon committees of the attesting sets of the
+// genesis epoch and the next and weighted against MAX_EFFECTIVE_BALANCE_IZAR, as Izar's
+// compute_ptc does (pq keeps it).
 func GetGenesisPTCWindowPQ(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32, attestingSets []*AttestingSet) ([][]phase0.ValidatorIndex, error) {
 	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
-	ptcSize := clConfig.GetUintDefault("PTC_SIZE_PQ", 32)
+	ptcSize := clConfig.GetUintDefault("PTC_SIZE_IZAR", 32)
 
 	activeByEpoch := make([][]phase0.ValidatorIndex, minSeedLookahead+1)
 
@@ -56,7 +59,7 @@ func GetGenesisPTCWindowPQ(clConfig *beaconconfig.Config, validators []*phase0.V
 		activeByEpoch[e] = set.ActiveIndices()
 	}
 
-	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, activeByEpoch, true)
+	return computeGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, MaxEffectiveBalanceIzar(clConfig), activeByEpoch, true)
 }
 
 func computeGenesisPTCWindow(
@@ -64,6 +67,7 @@ func computeGenesisPTCWindow(
 	validators []*phase0.Validator,
 	genesisBlockHash phase0.Hash32,
 	ptcSize uint64,
+	maxEffectiveBalance uint64,
 	activeByEpoch [][]phase0.ValidatorIndex,
 	requireMembers bool,
 ) ([][]phase0.ValidatorIndex, error) {
@@ -86,7 +90,6 @@ func computeGenesisPTCWindow(
 
 	domainPTCAttester := clConfig.GetBytesDefault("DOMAIN_PTC_ATTESTER", []byte{0x0c, 0x00, 0x00, 0x00})
 	domainBeaconAttester := clConfig.GetBytesDefault("DOMAIN_BEACON_ATTESTER", []byte{0x01, 0x00, 0x00, 0x00})
-	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
 
 	// Compute PTC for current epoch and lookahead epochs
 	for e := uint64(0); e <= minSeedLookahead; e++ {
