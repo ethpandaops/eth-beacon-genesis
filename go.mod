@@ -4,7 +4,7 @@ go 1.26.10
 
 require (
 	github.com/ethereum/go-ethereum v1.17.11
-	github.com/ethpandaops/go-eth2-client v0.1.15-0.20261218150003-770e5b8fc8a6
+	github.com/ethpandaops/go-eth2-client v0.1.15
 	github.com/herumi/bls-eth-go-binary v1.38.0
 	github.com/holiman/uint256 v1.3.2
 	github.com/pk910/dynamic-ssz v1.4.0
