@@ -27,7 +27,11 @@ type hezeBuilder struct {
 	dynSsz          *dynssz.DynSsz
 	shadowForkBlock *types.Block
 	validators      []*validators.Validator
+
+	seedPQRegistrations bool
 }
+
+var _ PQRegistrationSeeder = (*hezeBuilder)(nil)
 
 func NewHezeBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
 	return &hezeBuilder{
@@ -43,6 +47,10 @@ func (b *hezeBuilder) SetShadowForkBlock(block *types.Block) {
 
 func (b *hezeBuilder) AddValidators(val []*validators.Validator) {
 	b.validators = append(b.validators, val...)
+}
+
+func (b *hezeBuilder) SeedPQRegistrations() {
+	b.seedPQRegistrations = true
 }
 
 func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
@@ -173,6 +181,13 @@ func (b *hezeBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,
+	}
+
+	if b.seedPQRegistrations {
+		genesisState.ValidatorPQRegistrations, genesisState.BuilderPQRegistrations = beaconutils.GetGenesisPQRegistrations(genesisVals, genesisBuilders)
+
+		logrus.Infof("seeded pq registrations for %d of %d validators and %d of %d builders",
+			len(genesisState.ValidatorPQRegistrations), len(genesisVals), len(genesisState.BuilderPQRegistrations), len(genesisBuilders))
 	}
 
 	versionedState := &spec.VersionedBeaconState{

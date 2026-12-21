@@ -68,8 +68,8 @@ github.com/ethereum/go-bigmodexpfix v0.0.0-20250911101455-f9e208c548ab h1:rvv6MJ
 github.com/ethereum/go-bigmodexpfix v0.0.0-20250911101455-f9e208c548ab/go.mod h1:IuLm4IsPipXKF7CW5Lzf68PIbZ5yl7FFd74l/E0o9A8=
 github.com/ethereum/go-ethereum v1.17.11 h1:Q0sVOeGVnOBOSvSWXYfS8TnAIGrh9eyHfHpwIXf+rNw=
 github.com/ethereum/go-ethereum v1.17.11/go.mod h1:fNDrOOwG5/Ei9EyhZcnBKlR5OGoa/VYvIfG5wiA+l8U=
-github.com/ethpandaops/go-eth2-client v0.1.14 h1:ubOE+QyPXE5PfZHv4vNvLHVcUU3XxWFQZ1HwyVdKE2k=
-github.com/ethpandaops/go-eth2-client v0.1.14/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
+github.com/ethpandaops/go-eth2-client v0.1.15 h1:OfYnAhla7qlX0V/SrmX1uL1DrpqWIGWgy2WGHb2EqQU=
+github.com/ethpandaops/go-eth2-client v0.1.15/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
 github.com/ferranbt/fastssz v1.0.0 h1:9EXXYsracSqQRBQiHeaVsG/KQeYblPf40hsQPb9Dzk8=
 github.com/ferranbt/fastssz v1.0.0/go.mod h1:Ea3+oeoRGGLGm5shYAeDgu6PGUlcvQhE2fILyD9+tGg=
 github.com/fjl/jsonw v0.1.0 h1:V3MyR79fjLpn/+bMgvegdGUIhoJOzjmqWcKDgcOmY1I=
@@ -287,3 +287,5 @@ gopkg.in/yaml.v2 v2.4.0/go.mod h1:RDklbk79AGWmwhnvt/jBztapEOGDOx6ZbXqjP6csGnQ=
 gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
+leanvm.org/go v0.24.0 h1:jYlfQzt5Mp4q12wK8R8M9uMS4mAFsSGnSXhEf8WVUPE=
+leanvm.org/go v0.24.0/go.mod h1:jHkH9qsDIPGA+F8gCcBlzOdsOlENseHK1mCUL61tsCU=

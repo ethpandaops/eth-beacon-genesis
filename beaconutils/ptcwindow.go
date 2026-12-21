@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
@@ -13,11 +14,36 @@ import (
 // GetGenesisPTCWindow computes the PTC (Payload Timeliness Committee) window for the genesis state.
 // The window has (2 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH entries: the first SLOTS_PER_EPOCH
 // entries are zero-filled (empty previous epoch), and the remaining entries contain PTC members
-// selected via balance-weighted selection from each slot's beacon committees.
+// selected via balance-weighted selection from each slot's beacon committees. Committees have
+// PTC_SIZE members and are weighted against MAX_EFFECTIVE_BALANCE_ELECTRA (Gloas and Heze).
 func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Validator, genesisBlockHash phase0.Hash32) ([][]phase0.ValidatorIndex, error) {
+	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
+	selectionCap := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
+
+	return getGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, selectionCap)
+}
+
+// GetGenesisPTCWindowIzar computes the PTC window of an Izar genesis state: committees of
+// PTC_SIZE_IZAR members, weighted against MAX_EFFECTIVE_BALANCE_IZAR as Izar's compute_ptc
+// does.
+func GetGenesisPTCWindowIzar(cfg *beaconconfig.Config, vals []*izar.Validator, genesisBlockHash phase0.Hash32) ([][]phase0.ValidatorIndex, error) {
+	ptcSize := cfg.GetUintDefault("PTC_SIZE_IZAR", 32)
+	selectionCap := cfg.GetUintDefault("MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000)
+
+	return getGenesisPTCWindow(cfg, izarSelectionValidators(vals), genesisBlockHash, ptcSize, selectionCap)
+}
+
+// getGenesisPTCWindow computes the PTC window with committees of ptcSize members, weighting
+// effective balances against maxEffectiveBalance.
+func getGenesisPTCWindow(
+	clConfig *beaconconfig.Config,
+	validators []*phase0.Validator,
+	genesisBlockHash phase0.Hash32,
+	ptcSize uint64,
+	maxEffectiveBalance uint64,
+) ([][]phase0.ValidatorIndex, error) {
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
-	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
 
 	totalSlots := (2 + minSeedLookahead) * slotsPerEpoch
 
@@ -47,7 +73,6 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 
 	domainPTCAttester := clConfig.GetBytesDefault("DOMAIN_PTC_ATTESTER", []byte{0x0c, 0x00, 0x00, 0x00})
 	domainBeaconAttester := clConfig.GetBytesDefault("DOMAIN_BEACON_ATTESTER", []byte{0x01, 0x00, 0x00, 0x00})
-	maxEffectiveBalance := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
 	committeesPerSlot := getCommitteeCountPerSlot(clConfig, uint64(len(activeIndices)))
 
 	// Compute PTC for current epoch and lookahead epochs

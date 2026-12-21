@@ -8,12 +8,14 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethpandaops/go-eth2-client/http"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli/v3"
 
 	"github.com/ethpandaops/eth-beacon-genesis/beaconchain"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
+	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
 	"github.com/ethpandaops/eth-beacon-genesis/buildinfo"
 	"github.com/ethpandaops/eth-beacon-genesis/eth1"
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
@@ -80,6 +82,28 @@ var (
 		Usage: "Path to write the validator mapping (state index ranges to source key ranges) in YAML format",
 	}
 
+	xmssPubkeyCacheFlag = &cli.StringFlag{
+		Name:  "xmss-pubkey-cache",
+		Usage: "Path to a directory caching the leanXMSS public keys and VRF roots derived from mnemonics (one <mnemonic fingerprint>-<chain id>-<role>.bin file per mnemonic, 80 bytes per key index, as eth2-val-tools pq-keys writes them)",
+	}
+	xmssPubkeyURLFlag = &cli.StringFlag{
+		Name:  "xmss-pubkey-url",
+		Usage: "Base URL to fetch precomputed leanXMSS public keys and VRF roots from (same file layout as the cache directory, fetched with a range request)",
+	}
+	xmssLeavesFlag = &cli.StringFlag{
+		Name:  "xmss-leaves",
+		Usage: "Leaves the leanXMSS keys of the network are built over: first:last, both included, or full. A key over another range is another key. Needed to derive keys that are not precomputed, and checked against the ranges of precomputed key files",
+	}
+	vrfSlotsFlag = &cli.StringFlag{
+		Name:  "vrf-slots",
+		Usage: "Slots the VRF keys of the validators of the network are built over: first:last, both included, or full. A key over another range has another root. Needed to derive VRF roots that are not precomputed, and checked against the ranges of precomputed key files",
+	}
+
+	seedPQRegistrationsFlag = &cli.BoolFlag{
+		Name:  "seed-pq-registrations",
+		Usage: "Give a heze genesis a PQ registration for every validator with 0x01 or 0x02 withdrawal credentials and every builder, from their leanXMSS public keys and VRF roots, so that the upgrade to izar keeps them instead of exiting them",
+	}
+
 	quietFlag = &cli.BoolFlag{
 		Name:    "quiet",
 		Aliases: []string{"q"},
@@ -99,6 +123,8 @@ var (
 					shadowForkBlockFlag, shadowForkRPCFlag, stateOutputFlag, jsonOutputFlag,
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
 					balanceTiersFlag, balanceTierChunkFlag, balanceSeedFlag,
+					xmssPubkeyCacheFlag, xmssPubkeyURLFlag, xmssLeavesFlag, vrfSlotsFlag,
+					seedPQRegistrationsFlag,
 					quietFlag,
 				},
 				Action:    runDevnet,
@@ -161,10 +187,48 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	logrus.Infof("loaded consensus config. genesis fork version: 0x%x", clConfig.GetBytesDefault("GENESIS_FORK_VERSION", []byte{}))
 
+	var xmssPubkeys *validators.XMSSPubkeySource
+
+	pqGenesis := beaconchain.GenesisUsesPQKeys(clConfig)
+
+	seedPQRegistrations := cmd.Bool(seedPQRegistrationsFlag.Name)
+	if seedPQRegistrations && beaconchain.GetGenesisForkVersion(clConfig) != spec.DataVersionHeze {
+		return fmt.Errorf("--%s needs a heze genesis: earlier forks have no PQ registrations and later ones no upgrade to register for", seedPQRegistrationsFlag.Name)
+	}
+
+	withPQKeys := pqGenesis || seedPQRegistrations
+	if withPQKeys {
+		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
+		if !ok {
+			return fmt.Errorf("DEPOSIT_CHAIN_ID is missing from the consensus config")
+		}
+
+		xmssPubkeys = &validators.XMSSPubkeySource{
+			CacheDir:      cmd.String(xmssPubkeyCacheFlag.Name),
+			URL:           cmd.String(xmssPubkeyURLFlag.Name),
+			ChainID:       chainID,
+			DeriveBLSKeys: !pqGenesis,
+		}
+
+		if xmssPubkeys.XMSSLeaves, err = parsePQRangeFlag(cmd, xmssLeavesFlag.Name); err != nil {
+			return err
+		}
+
+		if xmssPubkeys.VRFSlots, err = parsePQRangeFlag(cmd, vrfSlotsFlag.Name); err != nil {
+			return err
+		}
+
+		if pqGenesis {
+			logrus.Infof("genesis fork uses post-quantum keys, loading leanXMSS keys and VRF roots for mnemonic validators")
+		} else {
+			logrus.Infof("seeding pq registrations, loading leanXMSS keys and VRF roots for mnemonic validators")
+		}
+	}
+
 	var clValidators []*validators.Validator
 
 	if mnemonicsFile != "" {
-		vals, err2 := validators.GenerateValidatorsByMnemonic(mnemonicsFile)
+		vals, err2 := validators.GenerateValidatorsByMnemonic(mnemonicsFile, xmssPubkeys)
 		if err2 != nil {
 			return fmt.Errorf("failed to load validators from mnemonics file: %w", err2)
 		}
@@ -206,15 +270,40 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	// check for duplicate public keys
-	pubkeyMap := make(map[phase0.BLSPubKey]bool)
+	if !pqGenesis {
+		pubkeyMap := make(map[phase0.BLSPubKey]bool)
+
+		for idx, val := range clValidators {
+			if pubkeyMap[val.PublicKey] {
+				return fmt.Errorf("duplicate public key in validator set: %s at index %d", val.PublicKey.String(), idx)
+			}
+
+			pubkeyMap[val.PublicKey] = true
+		}
+	}
+
+	xmssPubkeyMap := make(map[[validators.XMSSPubkeySize]byte]bool, len(clValidators))
+	pqKeyCount := 0
 
 	for idx, val := range clValidators {
-		if pubkeyMap[val.PublicKey] {
-			return fmt.Errorf("duplicate public key in validator set: %s at index %d", val.PublicKey.String(), idx)
+		if val.PQKeys == nil {
+			continue
 		}
 
-		pubkeyMap[val.PublicKey] = true
+		if val.PQKeys.XMSSPublicKey == [validators.XMSSPubkeySize]byte{} {
+			return fmt.Errorf("zero xmss public key in validator set at index %d", idx)
+		}
+
+		if xmssPubkeyMap[val.PQKeys.XMSSPublicKey] {
+			return fmt.Errorf("duplicate xmss public key in validator set: 0x%x at index %d", val.PQKeys.XMSSPublicKey, idx)
+		}
+
+		xmssPubkeyMap[val.PQKeys.XMSSPublicKey] = true
+		pqKeyCount++
+	}
+
+	if withPQKeys {
+		logrus.Infof("%d of %d validators have post-quantum keys", pqKeyCount, len(clValidators))
 	}
 
 	logrus.Infof("loaded %d validators. total balance: %d ETH", len(clValidators), totalBalance/1_000_000_000)
@@ -238,6 +327,20 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	builder := beaconchain.NewGenesisBuilder(elGenesis, clConfig)
 	builder.AddValidators(clValidators)
+
+	if seedPQRegistrations {
+		seeder, ok := builder.(beaconchain.PQRegistrationSeeder)
+		if !ok {
+			return fmt.Errorf("--%s is not supported by the genesis fork", seedPQRegistrationsFlag.Name)
+		}
+
+		farFutureEpoch := clConfig.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615)
+		if izarEpoch := clConfig.GetUintDefault("IZAR_FORK_EPOCH", farFutureEpoch); izarEpoch == farFutureEpoch {
+			logrus.Warnf("seeding pq registrations, but IZAR_FORK_EPOCH schedules no upgrade that uses them")
+		}
+
+		seeder.SeedPQRegistrations()
+	}
 
 	if shadowForkBlock != "" || shadowForkRPC != "" {
 		var gensisBlock *types.Block
@@ -333,6 +436,12 @@ func applyBalanceTiers(cmd *cli.Command, clConfig *beaconconfig.Config, vals []*
 		ElectraActive:              electraSet && electraEpoch == 0,
 	}
 
+	if beaconchain.GenesisUsesPQKeys(clConfig) {
+		// From Izar on a validator is capped by the sweep threshold of its credentials.
+		sweepThresholds := beaconutils.GetSweepThresholdLimits(clConfig)
+		limits.SweepThresholds = &sweepThresholds
+	}
+
 	chunk := cmd.Uint64(balanceTierChunkFlag.Name)
 
 	summaries, err := validators.ApplyBalanceTiers(vals, tiers, chunk, seed, limits)
@@ -357,4 +466,18 @@ func applyBalanceTiers(cmd *cli.Command, clConfig *beaconconfig.Config, vals []*
 	logrus.Infof("balance tiers (chunk %d, seed %d): %d ETH over the tiered validators", chunk, seed, total/1_000_000_000)
 
 	return nil
+}
+
+// parsePQRangeFlag parses a range flag, nil if it is not set.
+func parsePQRangeFlag(cmd *cli.Command, name string) (*validators.PQRange, error) {
+	if !cmd.IsSet(name) {
+		return nil, nil
+	}
+
+	r, err := validators.ParsePQRange(cmd.String(name))
+	if err != nil {
+		return nil, fmt.Errorf("bad --%s: %w", name, err)
+	}
+
+	return &r, nil
 }

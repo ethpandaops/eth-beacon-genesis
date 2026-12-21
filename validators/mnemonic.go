@@ -18,7 +18,7 @@ import (
 	e2util "github.com/wealdtech/go-eth2-util"
 )
 
-func GenerateValidatorsByMnemonic(mnemonicsConfigPath string) ([]*Validator, error) {
+func GenerateValidatorsByMnemonic(mnemonicsConfigPath string, xmssPubkeys *XMSSPubkeySource) ([]*Validator, error) {
 	mnemonics, err := loadMnemonics(mnemonicsConfigPath)
 	if err != nil {
 		return nil, err
@@ -59,17 +59,20 @@ func GenerateValidatorsByMnemonic(mnemonicsConfigPath string) ([]*Validator, err
 			idx := mnemonicSrc.Start + i
 
 			g.Go(func() error {
-				signingSK, err := e2util.PrivateKeyFromSeedAndPath(seed, validatorKeyName(idx))
-				if err != nil {
-					return err
-				}
-
 				data := &Validator{
-					PublicKey:             phase0.BLSPubKey(signingSK.PublicKey().Marshal()),
 					WithdrawalCredentials: make([]byte, 32),
 					Status:                mnemonicSrc.Status,
 					Source:                source,
 					SourceKeyIndex:        idx,
+				}
+
+				if xmssPubkeys == nil || xmssPubkeys.DeriveBLSKeys {
+					signingSK, err := e2util.PrivateKeyFromSeedAndPath(seed, validatorKeyName(idx))
+					if err != nil {
+						return err
+					}
+
+					data.PublicKey = phase0.BLSPubKey(signingSK.PublicKey().Marshal())
 				}
 
 				if mnemonicSrc.WdPrefix != "" && mnemonicSrc.WdPrefix != "0x00" && mnemonicSrc.WdAddress != "" {
@@ -125,11 +128,27 @@ func GenerateValidatorsByMnemonic(mnemonicsConfigPath string) ([]*Validator, err
 			})
 		}
 
-		offset += mnemonicSrc.Count
-
 		if err := g.Wait(); err != nil {
 			return nil, err
 		}
+
+		if xmssPubkeys != nil && mnemonicSrc.Count > 0 {
+			role := PQRoleValidator
+			if validators[offset].WithdrawalCredentials[0] == BuilderWithdrawalPrefix {
+				role = PQRoleBuilder
+			}
+
+			keys, err := xmssPubkeys.keys(seed, role, mnemonicSrc.Start, mnemonicSrc.Count)
+			if err != nil {
+				return nil, err
+			}
+
+			for i := range keys {
+				validators[offset+uint64(i)].PQKeys = &keys[i]
+			}
+		}
+
+		offset += mnemonicSrc.Count
 	}
 
 	return validators, nil

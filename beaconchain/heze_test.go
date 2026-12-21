@@ -881,3 +881,101 @@ func TestHezeGenesisEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestHezeSeedPQRegistrations(t *testing.T) {
+	const (
+		validatorCount = 32
+		builderCount   = 2
+	)
+
+	clConfig := newTestHezeConfig(t, "minimal")
+
+	// newTestValidators gives 0x02, 0x01 and 0x00 credentials in turn.
+	vals := newTestValidators(t, validatorCount, builderCount)
+	for i, val := range vals {
+		val.PQKeys = newTestPQKeys(fmt.Sprintf("seed-%d", i))
+	}
+
+	vals[1].PQKeys = nil
+	vals[3].Status = validators.ValidatorStatusExited
+	// A slashed builder is still in the registry with no withdrawable epoch, so it registers.
+	vals[validatorCount].Status = validators.ValidatorStatusSlashed
+	vals[validatorCount+1].PQKeys = nil
+
+	build := func(seed bool) *heze.BeaconState {
+		builder := NewGenesisBuilder(newTestELGenesis(), clConfig)
+		builder.AddValidators(vals)
+
+		if seed {
+			seeder, ok := builder.(PQRegistrationSeeder)
+			if !ok {
+				t.Fatal("the heze builder does not seed pq registrations")
+			}
+
+			seeder.SeedPQRegistrations()
+		}
+
+		state, err := builder.BuildState()
+		if err != nil {
+			t.Fatalf("BuildState() failed: %v", err)
+		}
+
+		return state.Heze
+	}
+
+	plain := build(false)
+	if len(plain.ValidatorPQRegistrations) != 0 || len(plain.BuilderPQRegistrations) != 0 {
+		t.Fatal("a heze genesis has pq registrations without seeding")
+	}
+
+	seeded := build(true)
+
+	wantValidators := 0
+
+	for i := range validatorCount {
+		if i%3 == 2 || i == 1 || i == 3 {
+			continue
+		}
+
+		if wantValidators >= len(seeded.ValidatorPQRegistrations) {
+			t.Fatalf("missing registration of validator %d", i)
+		}
+
+		registration := seeded.ValidatorPQRegistrations[wantValidators]
+		wantValidators++
+
+		if registration.ValidatorIndex != phase0.ValidatorIndex(i) || registration.TargetIndex != registration.ValidatorIndex {
+			t.Errorf("registration %d is for validator %d with target %d, want %d", wantValidators-1, registration.ValidatorIndex, registration.TargetIndex, i)
+		}
+
+		if registration.SweepThreshold != 0 || registration.Slot != 0 {
+			t.Errorf("validator %d registered threshold %d at slot %d, want 0 at slot 0", i, registration.SweepThreshold, registration.Slot)
+		}
+
+		keys := vals[i].PQKeys
+		if !bytes.Equal(registration.PQData[:40], keys.XMSSPublicKey[:]) || !bytes.Equal(registration.PQData[40:], keys.VRFRoot[:]) {
+			t.Errorf("validator %d registered other pq data than its keys", i)
+		}
+	}
+
+	if len(seeded.ValidatorPQRegistrations) != wantValidators {
+		t.Errorf("got %d validator registrations, want %d", len(seeded.ValidatorPQRegistrations), wantValidators)
+	}
+
+	if len(seeded.BuilderPQRegistrations) != 1 {
+		t.Fatalf("got %d builder registrations, want 1", len(seeded.BuilderPQRegistrations))
+	}
+
+	builderRegistration := seeded.BuilderPQRegistrations[0]
+	if builderRegistration.BuilderPubkey != vals[validatorCount].PublicKey || builderRegistration.PQData != vals[validatorCount].PQKeys.XMSSPublicKey || builderRegistration.Slot != 0 {
+		t.Errorf("unexpected builder registration: %+v", builderRegistration)
+	}
+
+	if seeded.GenesisValidatorsRoot != plain.GenesisValidatorsRoot {
+		t.Error("seeding changed the genesis validators root")
+	}
+
+	if _, ok := NewGenesisBuilder(newTestELGenesis(), newTestIzarConfig(t, "minimal")).(PQRegistrationSeeder); ok {
+		t.Error("the izar builder seeds pq registrations")
+	}
+}

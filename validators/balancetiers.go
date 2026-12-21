@@ -31,6 +31,9 @@ type BalanceTierLimits struct {
 	MaxEffectiveBalance        uint64
 	MaxEffectiveBalanceElectra uint64
 	ElectraActive              bool
+	// SweepThresholds, when set, caps each validator at the sweep threshold of its
+	// withdrawal credentials instead, as from Izar on (EIP-8148).
+	SweepThresholds *SweepThresholdLimits
 }
 
 // BalanceTierSummary describes the balances a tier assigned.
@@ -195,7 +198,15 @@ func ApplyBalanceTiers(vals []*Validator, tiers []BalanceTier, chunkSize, seed u
 		}
 
 		maxBalance := limits.MaxEffectiveBalance
-		if limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02 {
+
+		switch {
+		case limits.SweepThresholds != nil && val.WithdrawalCredentials[0] == 0x00:
+			// BLS credentials carry no sweep threshold: an Izar genesis caps them at
+			// MIN_ACTIVATION_BALANCE.
+			maxBalance = limits.SweepThresholds.MinActivationBalance
+		case limits.SweepThresholds != nil:
+			maxBalance = SweepThreshold(val.WithdrawalCredentials, *limits.SweepThresholds)
+		case limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02:
 			maxBalance = limits.MaxEffectiveBalanceElectra
 		}
 
