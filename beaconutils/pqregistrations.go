@@ -15,8 +15,8 @@ import (
 //
 // A validator registers for itself with a sweep threshold of 0, which the upgrade resolves
 // to the max effective balance of its withdrawal credentials. As for requests, validators
-// without execution (0x01 or 0x02) withdrawal credentials and exited validators and
-// builders cannot register and are left out. vals and builders are the validators and
+// without execution (0x01 or 0x02) withdrawal credentials, exited or slashed validators
+// and exited builders cannot register and are left out. vals and builders are the validators and
 // builders of the state, in state order.
 func GetGenesisPQRegistrations(vals, builders []*validators.Validator) ([]*heze.ValidatorPQRegistration, []*heze.BuilderPQRegistration) {
 	validatorRegistrations := make([]*heze.ValidatorPQRegistration, 0, len(vals))
@@ -44,7 +44,8 @@ func GetGenesisPQRegistrations(vals, builders []*validators.Validator) ([]*heze.
 	builderRegistrations := make([]*heze.BuilderPQRegistration, 0, len(builders))
 
 	for _, builder := range builders {
-		if builder.PQKeys == nil || builder.Status != validators.ValidatorStatusActive {
+		// Only an exited builder has a withdrawable epoch, see GetGenesisBuilders.
+		if builder.PQKeys == nil || builder.Status == validators.ValidatorStatusExited {
 			continue
 		}
 

@@ -418,6 +418,14 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected keys of an unnamed leanVM release to be refused")
 	}
 
+	for _, partial := range []string{`{"leanvm":"0.24"}`, `{"leanvm":"0.24","xmss_leaves":"0:1023"}`, `{"leanvm":"0.24","vrf_slots":"0:4095"}`} {
+		paramsData = []byte(partial)
+
+		if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots}); err == nil {
+			t.Fatalf("expected validator key parameters %s that do not name both ranges to be refused", partial)
+		}
+	}
+
 	// Key files without a parameters file are of an unknown leanVM release and range.
 	paramsData = nil
 	served[5*80] ^= 0xff

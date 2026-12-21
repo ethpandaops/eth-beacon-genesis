@@ -898,6 +898,8 @@ func TestHezeSeedPQRegistrations(t *testing.T) {
 
 	vals[1].PQKeys = nil
 	vals[3].Status = validators.ValidatorStatusExited
+	// A slashed builder is still in the registry with no withdrawable epoch, so it registers.
+	vals[validatorCount].Status = validators.ValidatorStatusSlashed
 	vals[validatorCount+1].PQKeys = nil
 
 	build := func(seed bool) *heze.BeaconState {
