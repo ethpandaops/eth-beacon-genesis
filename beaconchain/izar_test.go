@@ -174,26 +174,31 @@ func newTestIzarValidators(validatorCount, builderCount int) []*validators.Valid
 }
 
 func TestIzarPresetConstants(t *testing.T) {
-	tests := map[string]map[string]uint64{
+	type constant struct {
+		name string
+		want uint64
+	}
+
+	tests := map[string][]constant{
 		"mainnet": {
-			"PTC_SIZE_IZAR":                                      32,
-			"MAX_EFFECTIVE_BALANCE_IZAR":                         8_192_000_000_000,
-			"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": 64,
-			"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD":   4,
-			"PREREGISTRATIONS_LIMIT":                             524_288,
-			"PREREGISTRATION_EXPIRY_EPOCHS":                      8192,
-			"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD":            16,
-			"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD":       16,
+			{"PTC_SIZE_IZAR", 32},
+			{"MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000},
+			{"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 64},
+			{"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 4},
+			{"PREREGISTRATIONS_LIMIT", 524_288},
+			{"PREREGISTRATION_EXPIRY_EPOCHS", 8192},
+			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
+			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
 		},
 		"minimal": {
-			"PTC_SIZE_IZAR":                                      8,
-			"MAX_EFFECTIVE_BALANCE_IZAR":                         8_192_000_000_000,
-			"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": 64,
-			"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD":   4,
-			"PREREGISTRATIONS_LIMIT":                             64,
-			"PREREGISTRATION_EXPIRY_EPOCHS":                      8,
-			"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD":            16,
-			"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD":       16,
+			{"PTC_SIZE_IZAR", 8},
+			{"MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000},
+			{"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 64},
+			{"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 4},
+			{"PREREGISTRATIONS_LIMIT", 64},
+			{"PREREGISTRATION_EXPIRY_EPOCHS", 8},
+			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
+			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
 		},
 	}
 
@@ -201,9 +206,9 @@ func TestIzarPresetConstants(t *testing.T) {
 		t.Run(preset, func(t *testing.T) {
 			cfg := newTestIzarConfig(t, preset)
 
-			for name, want := range constants {
-				if got, ok := cfg.GetUint(name); !ok || got != want {
-					t.Errorf("%s: got (%d, %v), want (%d, true)", name, got, ok, want)
+			for _, c := range constants {
+				if got, ok := cfg.GetUint(c.name); !ok || got != c.want {
+					t.Errorf("%s: got (%d, %v), want (%d, true)", c.name, got, ok, c.want)
 				}
 			}
 		})
