@@ -6,6 +6,7 @@ A tool for generating Ethereum consensus layer (beacon chain) genesis states for
 
 - Generate beacon chain genesis states from execution layer genesis and validator configurations
 - Support for all forks up to Izar (consensus-specs v1.7.0)
+- Support for the `pq` fork of the consensus-specs `pq-orbit` branch on top of Izar (`PQ_FORK_EPOCH: 0`), with the attesting sets (core and orbit) of the first two epochs
 - leanXMSS public keys and VRF roots for the validators and builders of an Izar genesis, derived from mnemonics or read from precomputed key files
 - Support for validator onboarding via mnemonics or direct key imports
 - Configurable genesis parameters
@@ -106,6 +107,8 @@ eth-genesis-state-generator beaconchain \
     HEZE_FORK_EPOCH: 0
     IZAR_FORK_VERSION: 0x09000000
     IZAR_FORK_EPOCH: 0
+    PQ_FORK_VERSION: 0xef000000
+    PQ_FORK_EPOCH: 0
 ```
 
 #### Validator Mnemonics File
@@ -145,6 +148,14 @@ Deriving keys is slow for large ranges, so they are best precomputed with [`eth2
 - Keys found in neither place are derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges.
 
 Validators from `--additional-validators` carry their keys in two extra columns, `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`; builders leave out the VRF root. The BLS public key column is still read but is not part of an Izar state.
+
+#### PQ Genesis (`pq-orbit`)
+
+With `PQ_FORK_EPOCH: 0` on top of `IZAR_FORK_EPOCH: 0` the genesis state is the `pq` fork's `BeaconState` of the unreleased consensus-specs [`pq-orbit`](https://github.com/ethereum/consensus-specs/tree/pq-orbit) branch (EIP-8558). The fork keeps everything of an [Izar genesis](#izar-genesis), including its keys and validator records, and adds the attesting sets:
+
+- `attesting_sets` holds the sets of epochs `0` and `1` as `initialize_attesting_sets` computes them: a core of at most `CORE_SIZE` validators, the largest effective balances first, and an orbit of `ORBIT_SIZE` validators drawn from the other candidates. `CORE_SIZE` and `ORBIT_SIZE` are read from the config (spec defaults `7168` and `1024`). `core_entry_balance` is `0`.
+- The payload timeliness committees are drawn from the committees of the attesting sets. Proposers are drawn from all active validators, as in Izar.
+- Each attesting set needs at least `SLOTS_PER_EPOCH` validators.
 
 #### PQ Registrations
 

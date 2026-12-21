@@ -97,6 +97,12 @@ var ForkConfigs = []ForkConfig{
 		VersionField: "IZAR_FORK_VERSION",
 		BuilderFn:    NewIzarBuilder,
 	},
+	{
+		Version:      spec.DataVersionPQ,
+		EpochField:   "PQ_FORK_EPOCH",
+		VersionField: "PQ_FORK_VERSION",
+		BuilderFn:    NewPQBuilder,
+	},
 }
 
 func init() {

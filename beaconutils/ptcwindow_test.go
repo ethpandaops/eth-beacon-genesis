@@ -1,10 +1,12 @@
 package beaconutils
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 func TestGetGenesisPTCWindow(t *testing.T) {
@@ -419,5 +421,63 @@ func TestGetGenesisPTCWindowIzar(t *testing.T) {
 		if uint64(len(ptc)) != ptcSize {
 			t.Fatalf("ptc %d has %d members, want %d", slot, len(ptc), ptcSize)
 		}
+	}
+}
+
+func TestGetGenesisPTCWindowPQ(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{
+		"CORE_SIZE":  uint64(10),
+		"ORBIT_SIZE": uint64(6),
+	})
+
+	vals := newTestAttestingSetValidators()
+	blockHash := phase0.Hash32{0x01, 0x02, 0x03}
+
+	sets, err := GetGenesisAttestingSets(cfg, vals, blockHash)
+	if err != nil {
+		t.Fatalf("GetGenesisAttestingSets() failed: %v", err)
+	}
+
+	window, err := GetGenesisPTCWindowPQ(cfg, vals, blockHash, sets)
+	if err != nil {
+		t.Fatalf("GetGenesisPTCWindowPQ() failed: %v", err)
+	}
+
+	if len(window) != 24 {
+		t.Fatalf("ptc window has %d entries, want 24", len(window))
+	}
+
+	// Each committee has PTC_SIZE_IZAR members, all from the attesting set of its epoch.
+	for epoch := range 2 {
+		member := make(map[phase0.ValidatorIndex]bool, 16)
+		for _, index := range attestingSetIndices(sets[epoch]) {
+			member[index] = true
+		}
+
+		for slot := 8 + 8*epoch; slot < 16+8*epoch; slot++ {
+			if len(window[slot]) != 8 {
+				t.Fatalf("ptc of window slot %d has %d members, want 8", slot, len(window[slot]))
+			}
+
+			for _, index := range window[slot] {
+				if !member[index] {
+					t.Errorf("ptc member %d of window slot %d is not in the attesting set of epoch %d", index, slot, epoch)
+				}
+			}
+		}
+	}
+
+	izarWindow, err := GetGenesisPTCWindowIzar(cfg, vals, blockHash)
+	if err != nil {
+		t.Fatalf("GetGenesisPTCWindowIzar() failed: %v", err)
+	}
+
+	if reflect.DeepEqual(window, izarWindow) {
+		t.Error("the pq window equals the izar window, which draws from all active validators")
+	}
+
+	// The set at index 2 is not of epoch 1.
+	if _, err = GetGenesisPTCWindowPQ(cfg, vals, blockHash, []*pq.AttestingSet{sets[0], sets[2], sets[1]}); err == nil {
+		t.Error("expected a missing attesting set of epoch 1 to be refused")
 	}
 }
