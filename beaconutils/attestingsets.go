@@ -110,8 +110,8 @@ func GetGenesisAttestingSets(clConfig *beaconconfig.Config, validators []*izar.V
 		return nil, fmt.Errorf("ATTESTING_SET_EPOCHS is %d, the genesis needs at least 2", setEpochs)
 	}
 
-	if coreSize > setLimit || orbitSize > setLimit {
-		return nil, fmt.Errorf("CORE_SIZE (%d) or ORBIT_SIZE (%d) exceeds ATTESTING_SET_LIMIT (%d)", coreSize, orbitSize, setLimit)
+	if coreSize > setLimit || orbitSize > setLimit || coreSize+orbitSize > setLimit {
+		return nil, fmt.Errorf("CORE_SIZE (%d) + ORBIT_SIZE (%d) exceeds ATTESTING_SET_LIMIT (%d)", coreSize, orbitSize, setLimit)
 	}
 
 	sets := make([]*pq.AttestingSet, setEpochs)

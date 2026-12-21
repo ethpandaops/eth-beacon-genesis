@@ -86,6 +86,7 @@ func TestGetGenesisAttestingSetsRefusals(t *testing.T) {
 	}{
 		{name: "core above the list limit", config: map[string]any{"CORE_SIZE": uint64(16385)}, validators: validators},
 		{name: "orbit above the list limit", config: map[string]any{"ORBIT_SIZE": uint64(16385)}, validators: validators},
+		{name: "core and orbit above the list limit", config: map[string]any{"CORE_SIZE": uint64(12000), "ORBIT_SIZE": uint64(8000)}, validators: validators},
 		{name: "one attesting set epoch", config: map[string]any{"ATTESTING_SET_EPOCHS": uint64(1)}, validators: validators},
 		{name: "attesting set smaller than an epoch", config: map[string]any{}, validators: validators[:7]},
 		{name: "core and orbit smaller than an epoch", config: map[string]any{"CORE_SIZE": uint64(4), "ORBIT_SIZE": uint64(3)}, validators: validators},
