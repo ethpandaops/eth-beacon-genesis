@@ -210,6 +210,10 @@ func TestApplyBalanceTiersValidation(t *testing.T) {
 		t.Fatalf("expected a tier up to MAX_EFFECTIVE_BALANCE_IZAR to be accepted for 0x01 validators from izar on, got %v", err)
 	}
 
+	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x00), tiers, 25, 1, izar); err == nil {
+		t.Fatal("expected a tier above MIN_ACTIVATION_BALANCE to be refused for 0x00 validators from izar on")
+	}
+
 	capped := newTestTierValidators(10, 0x02)
 	for _, val := range capped {
 		val.WithdrawalCredentials[1] = 64 // sweep threshold of 64 ETH

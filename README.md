@@ -140,7 +140,7 @@ A key is built over a range, and a key over another range is another key, so the
 Deriving keys is slow for large ranges, so they are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads:
 
 - `--xmss-pubkey-cache <dir>` reads and stores `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`). The record of account `i` is the 80 bytes at offset `80*i`: the 40-byte public key, then the 40-byte VRF root (zero for builders). The fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)` in hex.
-- The `.json` file of the same name holds the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. Key files of another leanVM release, or over other ranges than the given ones, are refused.
+- The `.json` file of the same name holds the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. Key files of another leanVM release, or over other ranges than the given ones, are refused. A key file without this file is not used: in the cache directory it is refused, at the URL its keys are derived instead.
 - `--xmss-pubkey-url <base url>` fetches the needed part of the same files from a remote location.
 - Keys found in neither place are derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges.
 
