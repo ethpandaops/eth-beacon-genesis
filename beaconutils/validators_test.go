@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/eth-beacon-genesis/validators"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -335,4 +336,144 @@ func TestGetGenesisValidatorsProgressive(t *testing.T) {
 			t.Errorf("expected nil validators on error, got %d entries", len(vals))
 		}
 	})
+}
+
+const testFarFutureEpoch = phase0.Epoch(^uint64(0))
+
+func newTestIzarValidator(prefix byte, thresholdIncrements uint16, balanceETH uint64) *validators.Validator {
+	creds := make([]byte, 32)
+	creds[0] = prefix
+	binary.LittleEndian.PutUint16(creds[1:3], thresholdIncrements)
+
+	for i := 12; i < 32; i++ {
+		creds[i] = 0xaa
+	}
+
+	balance := balanceETH * 1_000_000_000
+
+	keys := &validators.PQKeyMaterial{}
+	keys.XMSSPublicKey[0] = 0x11
+	keys.VRFRoot[0] = 0x22
+
+	return &validators.Validator{WithdrawalCredentials: creds, Balance: &balance, PQKeys: keys}
+}
+
+func TestGetGenesisValidatorsIzar(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{})
+
+	var address, noAddress bellatrix.ExecutionAddress
+	for i := range address {
+		address[i] = 0xaa
+	}
+
+	tests := []struct {
+		name          string
+		val           *validators.Validator
+		status        validators.ValidatorStatus
+		wantAddress   bellatrix.ExecutionAddress
+		wantMax       uint64
+		wantEffective uint64
+		wantActive    bool
+	}{
+		{name: "0x01 without threshold gets the izar cap", val: newTestIzarValidator(0x01, 0, 100), wantAddress: address, wantMax: 8192, wantEffective: 100, wantActive: true},
+		{name: "0x02 without threshold gets the izar cap", val: newTestIzarValidator(0x02, 0, 4096), wantAddress: address, wantMax: 8192, wantEffective: 4096, wantActive: true},
+		{name: "balance above the izar cap", val: newTestIzarValidator(0x02, 0, 9000), wantAddress: address, wantMax: 8192, wantEffective: 8192, wantActive: true},
+		{name: "threshold in the credentials caps the effective balance", val: newTestIzarValidator(0x01, 32, 100), wantAddress: address, wantMax: 32, wantEffective: 32, wantActive: true},
+		{name: "threshold above the balance", val: newTestIzarValidator(0x02, 2048, 64), wantAddress: address, wantMax: 2048, wantEffective: 64, wantActive: true},
+		{name: "threshold below the activation balance is ignored", val: newTestIzarValidator(0x01, 31, 64), wantAddress: address, wantMax: 8192, wantEffective: 64, wantActive: true},
+		{name: "balance below the activation balance is not active", val: newTestIzarValidator(0x01, 0, 31), wantAddress: address, wantMax: 8192, wantEffective: 31},
+		{name: "bls credentials get no address and a 32 ETH threshold", val: newTestIzarValidator(0x00, 2048, 100), wantAddress: noAddress, wantMax: 32, wantEffective: 32, wantActive: true},
+		{name: "exited", val: newTestIzarValidator(0x01, 0, 32), status: validators.ValidatorStatusExited, wantAddress: address, wantMax: 8192, wantEffective: 32},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.val.Status = tc.status
+
+			vals, root, err := GetGenesisValidatorsIzar(cfg, []*validators.Validator{tc.val})
+			if err != nil {
+				t.Fatalf("GetGenesisValidatorsIzar() failed: %v", err)
+			}
+
+			if root == (phase0.Root{}) {
+				t.Error("validators root is zero")
+			}
+
+			got := vals[0]
+
+			if got.ValidatorVersion != 0 || got.PublicKey[0] != 0x11 || got.VRFRoot[0] != 0x22 {
+				t.Errorf("version or keys are wrong: %d %x %x", got.ValidatorVersion, got.PublicKey[:1], got.VRFRoot[:1])
+			}
+
+			if got.ExecutionAddress != tc.wantAddress {
+				t.Errorf("execution address = %x, want %x", got.ExecutionAddress, tc.wantAddress)
+			}
+
+			if uint64(got.MaxEffectiveBalance) != tc.wantMax*1_000_000_000 {
+				t.Errorf("max effective balance = %d, want %d ETH", got.MaxEffectiveBalance, tc.wantMax)
+			}
+
+			if uint64(got.EffectiveBalance) != tc.wantEffective*1_000_000_000 {
+				t.Errorf("effective balance = %d, want %d ETH", got.EffectiveBalance, tc.wantEffective)
+			}
+
+			if active := got.ActivationEpoch == 0 && got.ExitEpoch == testFarFutureEpoch; active != tc.wantActive {
+				t.Errorf("active = %v, want %v", active, tc.wantActive)
+			}
+		})
+	}
+}
+
+func TestGetGenesisValidatorsIzarRoundsEffectiveBalance(t *testing.T) {
+	val := newTestIzarValidator(0x01, 0, 40)
+	*val.Balance += 999_999_999
+
+	vals, _, err := GetGenesisValidatorsIzar(createTestConfig(t, "minimal", map[string]any{}), []*validators.Validator{val})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if vals[0].EffectiveBalance != 40_000_000_000 {
+		t.Errorf("effective balance = %d, want 40 ETH", vals[0].EffectiveBalance)
+	}
+}
+
+func TestGetGenesisValidatorsIzarErrors(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{})
+
+	noKeys := newTestIzarValidator(0x01, 0, 32)
+	noKeys.PQKeys = nil
+
+	shortCreds := newTestIzarValidator(0x01, 0, 32)
+	shortCreds.WithdrawalCredentials = shortCreds.WithdrawalCredentials[:20]
+
+	for name, val := range map[string]*validators.Validator{"nil": nil, "no keys": noKeys, "short credentials": shortCreds} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := GetGenesisValidatorsIzar(cfg, []*validators.Validator{val}); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestGetGenesisBuildersIzar(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{})
+
+	builder := newTestIzarValidator(BuilderWithdrawalPrefix, 0, 5)
+
+	builders, err := GetGenesisBuildersIzar(cfg, []*validators.Validator{builder})
+	if err != nil {
+		t.Fatalf("GetGenesisBuildersIzar() failed: %v", err)
+	}
+
+	got := builders[0]
+	if got.PublicKey[0] != 0x11 || got.Balance != 5_000_000_000 || got.ExecutionAddress[0] != 0xaa || got.WithdrawableEpoch != testFarFutureEpoch {
+		t.Errorf("unexpected builder record: %+v", got)
+	}
+
+	builder.PQKeys = nil
+
+	if _, err = GetGenesisBuildersIzar(cfg, []*validators.Validator{builder}); err == nil {
+		t.Fatal("expected a builder without a leanXMSS public key to be refused")
+	}
 }

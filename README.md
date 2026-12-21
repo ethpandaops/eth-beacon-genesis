@@ -5,7 +5,8 @@ A tool for generating Ethereum consensus layer (beacon chain) genesis states for
 ## Features
 
 - Generate beacon chain genesis states from execution layer genesis and validator configurations
-- Support for all forks up to Heze
+- Support for all forks up to Izar (consensus-specs v1.7.0)
+- leanXMSS public keys and VRF roots for the validators and builders of an Izar genesis, derived from mnemonics or read from precomputed key files
 - Support for validator onboarding via mnemonics or direct key imports
 - Configurable genesis parameters
 - Output in both SSZ and JSON formats
@@ -43,6 +44,10 @@ eth-genesis-state-generator beaconchain \
 - `--state-output`: Output path for SSZ genesis state
 - `--json-output`: Output path for JSON genesis state
 - `--shuffle-validators`: Shuffle the validator set block-wise to add variance to the validator ordering
+- `--xmss-pubkey-cache`: Directory caching leanXMSS public keys and VRF roots derived from mnemonics (see [Izar Genesis](#izar-genesis))
+- `--xmss-pubkey-url`: Base URL to fetch precomputed leanXMSS public keys and VRF roots from
+- `--xmss-leaves`: Leaves the leanXMSS keys of the network are built over (`first:last` or `full`)
+- `--vrf-slots`: Slots the VRF keys of the network are built over (`first:last` or `full`)
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
 - `--balance-tiers`: Genesis balance tiers in ETH, `<min>-<max>[:<weight>],...` (see [Balance Tiers](#balance-tiers))
 - `--balance-tier-chunk`: Number of consecutive validators that get balances from the same tier (default `25`)
@@ -98,6 +103,8 @@ eth-genesis-state-generator beaconchain \
     GLOAS_FORK_EPOCH: 0
     HEZE_FORK_VERSION: 0x08000000
     HEZE_FORK_EPOCH: 0
+    IZAR_FORK_VERSION: 0x09000000
+    IZAR_FORK_EPOCH: 0
 ```
 
 #### Validator Mnemonics File
@@ -114,7 +121,29 @@ eth-genesis-state-generator beaconchain \
 
 #### Balance Tiers
 
-`--balance-tiers 1000-2000:1,32-100:2` gives the genesis validators balances from ranges of ETH, both ends included. The validators (not builders) are walked in the order they are loaded, mnemonics first in file order and then `--additional-validators`, in chunks of `--balance-tier-chunk` validators. The chunks go to the tiers in turn, each tier taking as many consecutive chunks as its weight: with the example and chunks of 25, validators 0-24 get 1000-2000 ETH, 25-74 get 32-100 ETH, 75-99 get 1000-2000 ETH and so on. Each validator gets a uniformly drawn multiple of `EFFECTIVE_BALANCE_INCREMENT` in its tier's range, from a PRNG seeded with `--balance-seed`, so the balances are reproducible. Tiers apply before `--shuffle-validators`, so every key range of a mnemonic gets both kinds. Balances given in `--additional-validators` are kept, balances of mnemonic entries are replaced. A tier that reaches above the max effective balance of a validator it applies to (`MAX_EFFECTIVE_BALANCE_ELECTRA` for `0x02` credentials once Electra is active, `MAX_EFFECTIVE_BALANCE` otherwise) is refused. A tier that starts below `MIN_ACTIVATION_BALANCE` is allowed with a warning: its validators below it are not active at genesis.
+`--balance-tiers 1000-2000:1,32-100:2` gives the genesis validators balances from ranges of ETH, both ends included. The validators (not builders) are walked in the order they are loaded, mnemonics first in file order and then `--additional-validators`, in chunks of `--balance-tier-chunk` validators. The chunks go to the tiers in turn, each tier taking as many consecutive chunks as its weight: with the example and chunks of 25, validators 0-24 get 1000-2000 ETH, 25-74 get 32-100 ETH, 75-99 get 1000-2000 ETH and so on. Each validator gets a uniformly drawn multiple of `EFFECTIVE_BALANCE_INCREMENT` in its tier's range, from a PRNG seeded with `--balance-seed`, so the balances are reproducible. Tiers apply before `--shuffle-validators`, so every key range of a mnemonic gets both kinds. Balances given in `--additional-validators` are kept, balances of mnemonic entries are replaced. A tier that reaches above the max effective balance of a validator it applies to (`MAX_EFFECTIVE_BALANCE_ELECTRA` for `0x02` credentials once Electra is active, `MAX_EFFECTIVE_BALANCE` otherwise; from Izar on the sweep threshold of its credentials, see [Izar Genesis](#izar-genesis)) is refused. A tier that starts below `MIN_ACTIVATION_BALANCE` is allowed with a warning: its validators below it are not active at genesis.
+
+#### Izar Genesis
+
+With `IZAR_FORK_EPOCH: 0` the genesis state is the Izar `BeaconState` of consensus-specs v1.7.0. Izar replaces BLS signatures with leanXMSS (EIP-8530), so the state differs from a Heze genesis in more than its fork version:
+
+- Validators and builders are identified by a 40-byte leanXMSS public key, and each validator has a 40-byte VRF root. There are no sync committees.
+- A validator is the record `get_validator_from_deposit` creates for a deposit of its balance. It has no withdrawal credentials: its `execution_address` is the address in the credentials, and its `max_effective_balance` is its sweep threshold (EIP-8148). The threshold is read from bytes 1 and 2 of the credentials, a little-endian count of `EFFECTIVE_BALANCE_INCREMENT`: `0x012000...` asks for 32 ETH, `0x020008...` for 2,048 ETH. Credentials that leave these bytes zero, or name a threshold outside 32 to 8,192 ETH, get `MAX_EFFECTIVE_BALANCE_IZAR` (8,192 ETH), whatever their prefix. Set the bytes with `wd_prefix` in the mnemonics file (`wd_prefix: "0x012000"`) or in the credentials of `--additional-validators`.
+- Izar creates no validators with BLS (`0x00`) withdrawal credentials. Such a genesis validator gets no execution address and a 32 ETH threshold, so its balance cannot be withdrawn. Use `0x01` or `0x02` credentials.
+- Proposers and payload timeliness committees are weighted against `MAX_EFFECTIVE_BALANCE_IZAR`, and the committees have `PTC_SIZE_IZAR` members.
+
+Keys from mnemonics follow [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md): the account seed is the key at `m/5326/3600/<chain_id>/<role>/<index>` of the BIP-39 seed (empty passphrase), with `chain_id` the `DEPOSIT_CHAIN_ID` of the consensus config and role `0` for validators, `1` for builders (mnemonic entries with the `0xB0` withdrawal prefix). The keys are those of [leanVM](https://github.com/leanEthereum/leanVM) `0.24.0`. Builders have no VRF root. No BLS keys are derived.
+
+A key is built over a range, and a key over another range is another key, so the ranges are parameters of the network: `--xmss-leaves` is the range of leaves a leanXMSS key signs at, `--vrf-slots` the range of slots a VRF key proves, both `first:last` with both ends included, or `full`.
+
+Deriving keys is slow for large ranges, so they are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads:
+
+- `--xmss-pubkey-cache <dir>` reads and stores `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`). The record of account `i` is the 80 bytes at offset `80*i`: the 40-byte public key, then the 40-byte VRF root (zero for builders). The fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)` in hex.
+- The `.json` file of the same name holds the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. Key files of another leanVM release, or over other ranges than the given ones, are refused.
+- `--xmss-pubkey-url <base url>` fetches the needed part of the same files from a remote location.
+- Keys found in neither place are derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges.
+
+Validators from `--additional-validators` carry their keys in two extra columns, `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`; builders leave out the VRF root. The BLS public key column is still read but is not part of an Izar state.
 
 ## Development
 

@@ -199,6 +199,26 @@ func TestApplyBalanceTiersValidation(t *testing.T) {
 		t.Fatal("expected a chunk size of 0 to be refused")
 	}
 
+	izar := testBalanceTierLimits
+	izar.SweepThresholds = &SweepThresholdLimits{
+		EffectiveBalanceIncrement: 1_000_000_000,
+		MinActivationBalance:      32_000_000_000,
+		MaxEffectiveBalanceIzar:   8_192_000_000_000,
+	}
+
+	if _, err = ApplyBalanceTiers(newTestTierValidators(10, 0x01), highTiers, 25, 1, izar); err != nil {
+		t.Fatalf("expected a tier up to MAX_EFFECTIVE_BALANCE_IZAR to be accepted for 0x01 validators from izar on, got %v", err)
+	}
+
+	capped := newTestTierValidators(10, 0x02)
+	for _, val := range capped {
+		val.WithdrawalCredentials[1] = 64 // sweep threshold of 64 ETH
+	}
+
+	if _, err = ApplyBalanceTiers(capped, highTiers, 25, 1, izar); err == nil {
+		t.Fatal("expected a tier above the sweep threshold of the credentials to be refused")
+	}
+
 	lowTiers, err := ParseBalanceTiers("16-31")
 	if err != nil {
 		t.Fatal(err)

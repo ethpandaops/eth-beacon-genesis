@@ -83,6 +83,12 @@ var ForkConfigs = []ForkConfig{
 		VersionField: "HEZE_FORK_VERSION",
 		BuilderFn:    NewHezeBuilder,
 	},
+	{
+		Version:      spec.DataVersionIzar,
+		EpochField:   "IZAR_FORK_EPOCH",
+		VersionField: "IZAR_FORK_VERSION",
+		BuilderFn:    NewIzarBuilder,
+	},
 }
 
 func init() {
@@ -100,6 +106,12 @@ func GetGenesisForkVersion(clConfig *beaconconfig.Config) spec.DataVersion {
 	}
 
 	return spec.DataVersionPhase0
+}
+
+// GenesisUsesPQKeys reports whether the genesis fork identifies validators and builders by
+// leanXMSS public keys instead of BLS public keys, as Izar and later forks do (EIP-8530).
+func GenesisUsesPQKeys(clConfig *beaconconfig.Config) bool {
+	return GetGenesisForkVersion(clConfig) >= spec.DataVersionIzar
 }
 
 func GetForkConfig(version spec.DataVersion) *ForkConfig {

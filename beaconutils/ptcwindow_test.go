@@ -3,6 +3,7 @@ package beaconutils
 import (
 	"testing"
 
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -387,6 +388,36 @@ func TestComputeBalanceWeightedSelection(t *testing.T) {
 	for i := range selected {
 		if selected[i] != selected2[i] {
 			t.Errorf("non-deterministic at pos %d: %d vs %d", i, selected[i], selected2[i])
+		}
+	}
+}
+
+func TestGetGenesisPTCWindowIzar(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{})
+
+	vals := make([]*izar.Validator, 64)
+	for i := range vals {
+		vals[i] = &izar.Validator{EffectiveBalance: 32_000_000_000, ExitEpoch: phase0.Epoch(^uint64(0))}
+	}
+
+	window, err := GetGenesisPTCWindowIzar(cfg, vals, phase0.Hash32{0x42})
+	if err != nil {
+		t.Fatalf("GetGenesisPTCWindowIzar() failed: %v", err)
+	}
+
+	ptcSize := cfg.GetUintDefault("PTC_SIZE_IZAR", 0)
+	if ptcSize != 8 {
+		t.Fatalf("PTC_SIZE_IZAR = %d in the minimal preset, want 8", ptcSize)
+	}
+
+	slotsPerEpoch := cfg.GetUintDefault("SLOTS_PER_EPOCH", 0)
+	if uint64(len(window)) != 3*slotsPerEpoch {
+		t.Fatalf("ptc window has %d entries, want %d", len(window), 3*slotsPerEpoch)
+	}
+
+	for slot, ptc := range window {
+		if uint64(len(ptc)) != ptcSize {
+			t.Fatalf("ptc %d has %d members, want %d", slot, len(ptc), ptcSize)
 		}
 	}
 }

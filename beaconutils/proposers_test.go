@@ -3,6 +3,7 @@ package beaconutils
 import (
 	"testing"
 
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -185,5 +186,53 @@ func TestGetGenesisProposersMainnetExample(t *testing.T) {
 	// Also verify we have proposers for epoch 1 (slots 32-63)
 	if len(proposers) < 64 {
 		t.Errorf("Expected proposers for 2 epochs (64 slots), got %d", len(proposers))
+	}
+}
+
+// TestGetGenesisProposersIzar checks that the proposers of an Izar genesis are weighted
+// against MAX_EFFECTIVE_BALANCE_IZAR: with one validator at that cap among 32 ETH validators,
+// weighting against the Electra cap of 2,048 ETH draws other proposers.
+func TestGetGenesisProposersIzar(t *testing.T) {
+	cfg := createTestConfig(t, "minimal", map[string]any{})
+
+	vals := make([]*izar.Validator, 64)
+	for i := range vals {
+		vals[i] = &izar.Validator{EffectiveBalance: 32_000_000_000, ExitEpoch: testFarFutureEpoch}
+	}
+
+	vals[7].EffectiveBalance = 8_192_000_000_000
+
+	blockHash := phase0.Hash32{0x42}
+
+	proposers, err := GetGenesisProposersIzar(cfg, vals, blockHash)
+	if err != nil {
+		t.Fatalf("GetGenesisProposersIzar() failed: %v", err)
+	}
+
+	electraProposers, err := GetGenesisProposers(cfg, izarSelectionValidators(vals), blockHash)
+	if err != nil {
+		t.Fatalf("GetGenesisProposers() failed: %v", err)
+	}
+
+	whale := 0
+
+	for _, proposer := range proposers {
+		if proposer == 7 {
+			whale++
+		}
+	}
+
+	if whale < len(proposers)/2 {
+		t.Errorf("the 8,192 ETH validator proposes %d of %d slots, expected most of them", whale, len(proposers))
+	}
+
+	same := true
+
+	for i := range proposers {
+		same = same && proposers[i] == electraProposers[i]
+	}
+
+	if same {
+		t.Error("the izar cap draws the same proposers as the electra cap")
 	}
 }
