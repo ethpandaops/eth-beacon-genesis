@@ -414,3 +414,46 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 
 	paramsData = oldParams
 }
+
+func TestGenerateValidatorsByMnemonic_PQAndBLSKeys(t *testing.T) {
+	mnemonicsFile := createTestMnemonicsFile(t, `
+- mnemonic: "rare observe fox place unfold bargain cannon direct title sorry rabbit juice body autumn quality decrease mixture transfer crisp unveil path depend brick scissors"
+  start: 5
+  count: 2
+`)
+
+	if err := hbls.Init(hbls.BLS12_381); err != nil {
+		t.Fatalf("failed to initialize BLS12-381: %v", err)
+	}
+
+	if err := hbls.SetETHmode(hbls.EthModeLatest); err != nil {
+		t.Fatalf("failed to set ETH mode: %v", err)
+	}
+
+	blsOnly, err := GenerateValidatorsByMnemonic(mnemonicsFile, nil)
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	source := &XMSSPubkeySource{
+		ChainID:       1337,
+		XMSSLeaves:    &PQRange{First: 0, Last: 15},
+		VRFSlots:      &PQRange{First: 0, Last: 15},
+		DeriveBLSKeys: true,
+	}
+
+	both, err := GenerateValidatorsByMnemonic(mnemonicsFile, source)
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	for i, validator := range both {
+		if validator.PublicKey != blsOnly[i].PublicKey || validator.PublicKey == (phase0.BLSPubKey{}) {
+			t.Errorf("validator %d has BLS public key %s, want %s", i, validator.PublicKey, blsOnly[i].PublicKey)
+		}
+
+		if validator.PQKeys == nil || validator.PQKeys.XMSSPublicKey == [XMSSPubkeySize]byte{} || validator.PQKeys.VRFRoot == [VRFRootSize]byte{} {
+			t.Errorf("validator %d has no pq keys", i)
+		}
+	}
+}

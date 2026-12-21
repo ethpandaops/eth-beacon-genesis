@@ -48,6 +48,7 @@ eth-genesis-state-generator beaconchain \
 - `--xmss-pubkey-url`: Base URL to fetch precomputed leanXMSS public keys and VRF roots from
 - `--xmss-leaves`: Leaves the leanXMSS keys of the network are built over (`first:last` or `full`)
 - `--vrf-slots`: Slots the VRF keys of the network are built over (`first:last` or `full`)
+- `--seed-pq-registrations`: Give a Heze genesis the PQ registrations its validators and builders need to stay active through the upgrade to Izar (see [PQ Registrations](#pq-registrations))
 - `--shuffle-seed`: Seed for the block-wise validator shuffle (defaults to the genesis fork version; only used with `--shuffle-validators`)
 - `--balance-tiers`: Genesis balance tiers in ETH, `<min>-<max>[:<weight>],...` (see [Balance Tiers](#balance-tiers))
 - `--balance-tier-chunk`: Number of consecutive validators that get balances from the same tier (default `25`)
@@ -144,6 +145,17 @@ Deriving keys is slow for large ranges, so they are best precomputed with [`eth2
 - Keys found in neither place are derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges.
 
 Validators from `--additional-validators` carry their keys in two extra columns, `<pubkey>:<withdrawal credentials>:[<balance>]:<xmss pubkey>:<vrf root>`; builders leave out the VRF root. The BLS public key column is still read but is not part of an Izar state.
+
+#### PQ Registrations
+
+The upgrade to Izar exits every validator and builder that has not registered a leanXMSS public key through the Heze predeploy contracts. A network that starts on Heze and schedules `IZAR_FORK_EPOCH` later can skip that step with `--seed-pq-registrations`, which writes the registrations into the genesis state as the contracts' requests would leave them:
+
+- Every validator with `0x01` or `0x02` withdrawal credentials registers its leanXMSS public key and VRF root for itself, with a sweep threshold of 0: the upgrade then gives it the max effective balance of its credentials (32 ETH for `0x01`, 2,048 ETH for `0x02`). Every builder registers its leanXMSS public key.
+- The registrations are written at slot 0, so they are finalized from genesis, as the upgrade requires.
+- Validators with BLS (`0x00`) withdrawal credentials, exited validators and builders, and entries without PQ keys cannot register and are exited by the upgrade.
+- The keys are loaded as for an [Izar genesis](#izar-genesis): mnemonic entries get both their BLS keys and their ERC-8517 keys, entries of `--additional-validators` carry the keys in the two extra columns.
+
+The state takes the keys as given: the proof of possession the contracts check is not part of the consensus state. The flag is refused for a genesis fork other than Heze.
 
 ## Development
 

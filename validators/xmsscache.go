@@ -40,6 +40,10 @@ type XMSSPubkeySource struct {
 
 	XMSSLeaves *PQRange
 	VRFSlots   *PQRange
+
+	// DeriveBLSKeys makes mnemonic validators carry their BLS public keys next to the
+	// PQ keys, for a genesis before Izar that registers PQ keys for the upgrade.
+	DeriveBLSKeys bool
 }
 
 type pqKeyParams struct {

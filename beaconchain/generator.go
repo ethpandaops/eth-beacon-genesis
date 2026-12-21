@@ -21,6 +21,14 @@ type BeaconGenesisBuilder interface {
 	Serialize(state *spec.VersionedBeaconState, contentType http.ContentType) ([]byte, error)
 }
 
+// PQRegistrationSeeder is implemented by the builders of genesis states that hold PQ
+// registrations (Heze).
+type PQRegistrationSeeder interface {
+	// SeedPQRegistrations makes the genesis state hold a PQ registration for every
+	// validator and builder that can register and carries PQ keys.
+	SeedPQRegistrations()
+}
+
 type ForkConfig struct {
 	Version      spec.DataVersion
 	EpochField   string

@@ -66,7 +66,7 @@ func GenerateValidatorsByMnemonic(mnemonicsConfigPath string, xmssPubkeys *XMSSP
 					SourceKeyIndex:        idx,
 				}
 
-				if xmssPubkeys == nil {
+				if xmssPubkeys == nil || xmssPubkeys.DeriveBLSKeys {
 					signingSK, err := e2util.PrivateKeyFromSeedAndPath(seed, validatorKeyName(idx))
 					if err != nil {
 						return err

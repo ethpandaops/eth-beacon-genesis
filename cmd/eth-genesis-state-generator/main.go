@@ -8,6 +8,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethpandaops/go-eth2-client/http"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli/v3"
@@ -98,6 +99,11 @@ var (
 		Usage: "Slots the VRF keys of the validators of the network are built over: first:last, both included, or full. A key over another range has another root. Needed to derive VRF roots that are not precomputed, and checked against the ranges of precomputed key files",
 	}
 
+	seedPQRegistrationsFlag = &cli.BoolFlag{
+		Name:  "seed-pq-registrations",
+		Usage: "Give a heze genesis a PQ registration for every validator with 0x01 or 0x02 withdrawal credentials and every builder, from their leanXMSS public keys and VRF roots, so that the upgrade to izar keeps them instead of exiting them",
+	}
+
 	quietFlag = &cli.BoolFlag{
 		Name:    "quiet",
 		Aliases: []string{"q"},
@@ -118,6 +124,7 @@ var (
 					shuffleValidatorsFlag, shuffleSeedFlag, validatorsMappingOutputFlag,
 					balanceTiersFlag, balanceTierChunkFlag, balanceSeedFlag,
 					xmssPubkeyCacheFlag, xmssPubkeyURLFlag, xmssLeavesFlag, vrfSlotsFlag,
+					seedPQRegistrationsFlag,
 					quietFlag,
 				},
 				Action:    runDevnet,
@@ -182,7 +189,14 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	var xmssPubkeys *validators.XMSSPubkeySource
 
-	withPQKeys := beaconchain.GenesisUsesPQKeys(clConfig)
+	pqGenesis := beaconchain.GenesisUsesPQKeys(clConfig)
+
+	seedPQRegistrations := cmd.Bool(seedPQRegistrationsFlag.Name)
+	if seedPQRegistrations && beaconchain.GetGenesisForkVersion(clConfig) != spec.DataVersionHeze {
+		return fmt.Errorf("--%s needs a heze genesis: earlier forks have no PQ registrations and later ones no upgrade to register for", seedPQRegistrationsFlag.Name)
+	}
+
+	withPQKeys := pqGenesis || seedPQRegistrations
 	if withPQKeys {
 		chainID, ok := clConfig.GetUint("DEPOSIT_CHAIN_ID")
 		if !ok {
@@ -190,9 +204,10 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 
 		xmssPubkeys = &validators.XMSSPubkeySource{
-			CacheDir: cmd.String(xmssPubkeyCacheFlag.Name),
-			URL:      cmd.String(xmssPubkeyURLFlag.Name),
-			ChainID:  chainID,
+			CacheDir:      cmd.String(xmssPubkeyCacheFlag.Name),
+			URL:           cmd.String(xmssPubkeyURLFlag.Name),
+			ChainID:       chainID,
+			DeriveBLSKeys: !pqGenesis,
 		}
 
 		if xmssPubkeys.XMSSLeaves, err = parsePQRangeFlag(cmd, xmssLeavesFlag.Name); err != nil {
@@ -203,7 +218,11 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 
-		logrus.Infof("genesis fork uses post-quantum keys, loading leanXMSS keys and VRF roots for mnemonic validators")
+		if pqGenesis {
+			logrus.Infof("genesis fork uses post-quantum keys, loading leanXMSS keys and VRF roots for mnemonic validators")
+		} else {
+			logrus.Infof("seeding pq registrations, loading leanXMSS keys and VRF roots for mnemonic validators")
+		}
 	}
 
 	var clValidators []*validators.Validator
@@ -251,7 +270,7 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
-	if xmssPubkeys == nil {
+	if !pqGenesis {
 		pubkeyMap := make(map[phase0.BLSPubKey]bool)
 
 		for idx, val := range clValidators {
@@ -308,6 +327,20 @@ func runDevnet(ctx context.Context, cmd *cli.Command) error {
 
 	builder := beaconchain.NewGenesisBuilder(elGenesis, clConfig)
 	builder.AddValidators(clValidators)
+
+	if seedPQRegistrations {
+		seeder, ok := builder.(beaconchain.PQRegistrationSeeder)
+		if !ok {
+			return fmt.Errorf("--%s is not supported by the genesis fork", seedPQRegistrationsFlag.Name)
+		}
+
+		farFutureEpoch := clConfig.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615)
+		if izarEpoch := clConfig.GetUintDefault("IZAR_FORK_EPOCH", farFutureEpoch); izarEpoch == farFutureEpoch {
+			logrus.Warnf("seeding pq registrations, but IZAR_FORK_EPOCH schedules no upgrade that uses them")
+		}
+
+		seeder.SeedPQRegistrations()
+	}
 
 	if shadowForkBlock != "" || shadowForkRPC != "" {
 		var gensisBlock *types.Block
