@@ -198,10 +198,13 @@ func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) (
 			if err := ranges.merge(cacheParams, s.paramsPath(seed, role)); err != nil {
 				return nil, err
 			}
-		}
 
-		if err := s.readCache(seed, role, start, keys); err != nil {
-			return nil, fmt.Errorf("failed to read xmss key cache: %w", err)
+			if err := s.readCache(seed, role, start, keys); err != nil {
+				return nil, fmt.Errorf("failed to read xmss key cache: %w", err)
+			}
+		} else if _, err := os.Stat(filepath.Join(s.CacheDir, s.fileName(seed, role))); err == nil {
+			// Without the parameters the leanVM release and the ranges of the keys are unknown.
+			return nil, fmt.Errorf("the xmss key file %s has no parameters file %s", s.fileName(seed, role), s.paramsPath(seed, role))
 		}
 	}
 
@@ -248,10 +251,14 @@ func (s *XMSSPubkeySource) fetchChecked(seed []byte, role PQRole, start uint64, 
 		return nil
 	}
 
-	if params != nil {
-		if err := ranges.merge(params, s.URL); err != nil {
-			return err
-		}
+	if params == nil {
+		logrus.Warnf("no xmss key parameters at %s: the leanVM release and the ranges of its keys are unknown, deriving the keys instead", s.URL)
+
+		return nil
+	}
+
+	if err := ranges.merge(params, s.URL); err != nil {
+		return err
 	}
 
 	if err := s.fetch(seed, role, start, keys); err != nil {

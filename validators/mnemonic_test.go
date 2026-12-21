@@ -365,6 +365,12 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		case "/keys/" + filepath.Base(cacheFiles[0]):
 			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(served))
 		case "/keys/" + filepath.Base(paramsFile):
+			if paramsData == nil {
+				http.NotFound(w, r)
+
+				return
+			}
+
 			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(paramsData))
 		default:
 			http.NotFound(w, r)
@@ -412,7 +418,28 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected keys of an unnamed leanVM release to be refused")
 	}
 
+	// Key files without a parameters file are of an unknown leanVM release and range.
+	paramsData = nil
+	served[5*80] ^= 0xff
+
+	derived, err := GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots})
+	if err != nil {
+		t.Fatalf("failed to load validators from mnemonics: %v", err)
+	}
+
+	if *derived[0].PQKeys != *validators[0].PQKeys {
+		t.Fatalf("expected keys of a url without key parameters to be derived instead of fetched")
+	}
+
 	paramsData = oldParams
+
+	if err = os.Remove(paramsFile); err != nil {
+		t.Fatalf("failed to remove the key parameters: %v", err)
+	}
+
+	if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{CacheDir: cacheDir, ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots}); err == nil {
+		t.Fatalf("expected a cache of keys without key parameters to be refused")
+	}
 }
 
 func TestGenerateValidatorsByMnemonic_PQAndBLSKeys(t *testing.T) {

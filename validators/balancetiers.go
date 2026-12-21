@@ -200,6 +200,10 @@ func ApplyBalanceTiers(vals []*Validator, tiers []BalanceTier, chunkSize, seed u
 		maxBalance := limits.MaxEffectiveBalance
 
 		switch {
+		case limits.SweepThresholds != nil && val.WithdrawalCredentials[0] == 0x00:
+			// BLS credentials carry no sweep threshold: an Izar genesis caps them at
+			// MIN_ACTIVATION_BALANCE.
+			maxBalance = limits.SweepThresholds.MinActivationBalance
 		case limits.SweepThresholds != nil:
 			maxBalance = SweepThreshold(val.WithdrawalCredentials, *limits.SweepThresholds)
 		case limits.ElectraActive && val.WithdrawalCredentials[0] == 0x02:
