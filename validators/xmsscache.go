@@ -70,7 +70,9 @@ func (s *XMSSPubkeySource) fileName(seed []byte, role PQRole) string {
 	return s.fileBase(seed, role) + xmssKeyFileExt
 }
 
-func (r *pqKeyRanges) merge(params *pqKeyParams, origin string) error {
+// merge checks the parameters of a key file of role against the known ranges and takes
+// over the ranges that are not known yet. A file must name the ranges of its keys.
+func (r *pqKeyRanges) merge(params *pqKeyParams, role PQRole, origin string) error {
 	if params.LeanVM != PQKeyLeanVM {
 		release := params.LeanVM
 		if release == "" {
@@ -89,7 +91,12 @@ func (r *pqKeyRanges) merge(params *pqKeyParams, origin string) error {
 		{"VRF slots", params.VRFSlots, &r.slots},
 	} {
 		if entry.value == "" {
-			continue
+			// Builders have no VRF key.
+			if entry.known == &r.slots && role == PQRoleBuilder {
+				continue
+			}
+
+			return fmt.Errorf("%s does not name the %s of its keys", origin, entry.name)
 		}
 
 		parsed, err := ParsePQRange(entry.value)
@@ -195,7 +202,7 @@ func (s *XMSSPubkeySource) keys(seed []byte, role PQRole, start, count uint64) (
 		}
 
 		if cacheParams != nil {
-			if err := ranges.merge(cacheParams, s.paramsPath(seed, role)); err != nil {
+			if err := ranges.merge(cacheParams, role, s.paramsPath(seed, role)); err != nil {
 				return nil, err
 			}
 
@@ -257,7 +264,7 @@ func (s *XMSSPubkeySource) fetchChecked(seed []byte, role PQRole, start uint64, 
 		return nil
 	}
 
-	if err := ranges.merge(params, s.URL); err != nil {
+	if err := ranges.merge(params, role, s.URL); err != nil {
 		return err
 	}
 
