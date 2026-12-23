@@ -28,8 +28,9 @@ type izarBuilder struct {
 	validators      []*validators.Validator
 }
 
-// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.0). Izar
-// replaces BLS with leanXMSS (EIP-8530), so every validator and builder needs PQ keys.
+// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.2). Izar
+// replaces BLS with leanXMSS (EIP-8530), so every validator and builder needs PQ keys, and
+// has validators attest in a core and a rotating orbit instead of all at once (EIP-8558).
 func NewIzarBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
 	return &izarBuilder{
 		elGenesis: elGenesis,
@@ -100,7 +101,12 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("failed to calculate proposer lookahead: %w", err)
 	}
 
-	ptcWindow, err := beaconutils.GetGenesisPTCWindowIzar(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash))
+	attestingSets, err := beaconutils.GetGenesisAttestingSets(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash))
+	if err != nil {
+		return nil, fmt.Errorf("failed to calculate attesting sets: %w", err)
+	}
+
+	ptcWindow, err := beaconutils.GetGenesisPTCWindowIzar(b.clConfig, clValidators, phase0.Hash32(genesisBlockHash), attestingSets)
 	if err != nil {
 		return nil, fmt.Errorf("failed to calculate PTC window: %w", err)
 	}
@@ -155,6 +161,7 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		PayloadExpectedWithdrawals:   []*capella.Withdrawal{},
 		LatestBlockHash:              phase0.Hash32(genesisBlockHash),
 		PTCWindow:                    ptcWindow,
+		AttestingSets:                attestingSets,
 	}
 
 	versionedState := &spec.VersionedBeaconState{
@@ -165,6 +172,10 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	logrus.Infof("genesis version: izar")
 	logrus.Infof("genesis time: %v", genesisState.GenesisTime)
 	logrus.Infof("genesis validators root: 0x%x", genesisState.GenesisValidatorsRoot)
+
+	for _, set := range attestingSets[:2] {
+		logrus.Infof("attesting set of epoch %d: %d core, %d orbit of %d orbit candidates", set.Epoch, len(set.Core), len(set.Orbit), set.OrbitCandidateCount)
+	}
 
 	return versionedState, nil
 }

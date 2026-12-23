@@ -393,31 +393,50 @@ func TestComputeBalanceWeightedSelection(t *testing.T) {
 }
 
 func TestGetGenesisPTCWindowIzar(t *testing.T) {
-	cfg := createTestConfig(t, "minimal", map[string]any{})
+	cfg := createTestConfig(t, "minimal", map[string]any{
+		"CORE_SIZE":  uint64(10),
+		"ORBIT_SIZE": uint64(6),
+	})
 
-	vals := make([]*izar.Validator, 64)
-	for i := range vals {
-		vals[i] = &izar.Validator{EffectiveBalance: 32_000_000_000, ExitEpoch: phase0.Epoch(^uint64(0))}
+	vals := newTestAttestingSetValidators()
+	blockHash := phase0.Hash32{0x01, 0x02, 0x03}
+
+	sets, err := GetGenesisAttestingSets(cfg, vals, blockHash)
+	if err != nil {
+		t.Fatalf("GetGenesisAttestingSets() failed: %v", err)
 	}
 
-	window, err := GetGenesisPTCWindowIzar(cfg, vals, phase0.Hash32{0x42})
+	window, err := GetGenesisPTCWindowIzar(cfg, vals, blockHash, sets)
 	if err != nil {
 		t.Fatalf("GetGenesisPTCWindowIzar() failed: %v", err)
 	}
 
-	ptcSize := cfg.GetUintDefault("PTC_SIZE_IZAR", 0)
-	if ptcSize != 8 {
-		t.Fatalf("PTC_SIZE_IZAR = %d in the minimal preset, want 8", ptcSize)
+	if len(window) != 24 {
+		t.Fatalf("ptc window has %d entries, want 24", len(window))
 	}
 
-	slotsPerEpoch := cfg.GetUintDefault("SLOTS_PER_EPOCH", 0)
-	if uint64(len(window)) != 3*slotsPerEpoch {
-		t.Fatalf("ptc window has %d entries, want %d", len(window), 3*slotsPerEpoch)
-	}
-
-	for slot, ptc := range window {
-		if uint64(len(ptc)) != ptcSize {
-			t.Fatalf("ptc %d has %d members, want %d", slot, len(ptc), ptcSize)
+	// Each committee has PTC_SIZE_IZAR members, all from the attesting set of its epoch.
+	for epoch := range 2 {
+		member := make(map[phase0.ValidatorIndex]bool, 16)
+		for _, index := range attestingSetIndices(sets[epoch]) {
+			member[index] = true
 		}
+
+		for slot := 8 + 8*epoch; slot < 16+8*epoch; slot++ {
+			if len(window[slot]) != 8 {
+				t.Fatalf("ptc of window slot %d has %d members, want 8", slot, len(window[slot]))
+			}
+
+			for _, index := range window[slot] {
+				if !member[index] {
+					t.Errorf("ptc member %d of window slot %d is not in the attesting set of epoch %d", index, slot, epoch)
+				}
+			}
+		}
+	}
+
+	// The set at index 2 is not of epoch 1.
+	if _, err = GetGenesisPTCWindowIzar(cfg, vals, blockHash, []*izar.AttestingSet{sets[0], sets[2], sets[1]}); err == nil {
+		t.Error("expected a missing attesting set of epoch 1 to be refused")
 	}
 }

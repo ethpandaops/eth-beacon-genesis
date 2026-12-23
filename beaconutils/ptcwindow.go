@@ -20,44 +20,80 @@ func GetGenesisPTCWindow(clConfig *beaconconfig.Config, validators []*phase0.Val
 	ptcSize := clConfig.GetUintDefault("PTC_SIZE", 512)
 	selectionCap := clConfig.GetUintDefault("MAX_EFFECTIVE_BALANCE_ELECTRA", 2_048_000_000_000)
 
-	return getGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, selectionCap)
+	activeIndices, err := genesisActiveIndices(clConfig, validators)
+	if err != nil {
+		return nil, err
+	}
+
+	return getGenesisPTCWindow(clConfig, validators, genesisBlockHash, ptcSize, selectionCap, activeIndices)
 }
 
 // GetGenesisPTCWindowIzar computes the PTC window of an Izar genesis state: committees of
 // PTC_SIZE_IZAR members, weighted against MAX_EFFECTIVE_BALANCE_IZAR as Izar's compute_ptc
-// does.
-func GetGenesisPTCWindowIzar(cfg *beaconconfig.Config, vals []*izar.Validator, genesisBlockHash phase0.Hash32) ([][]phase0.ValidatorIndex, error) {
+// does. The beacon committees of an epoch are drawn from the attesting set of that epoch
+// (core and orbit), which is what get_active_validator_indices returns in Izar.
+func GetGenesisPTCWindowIzar(cfg *beaconconfig.Config, vals []*izar.Validator, genesisBlockHash phase0.Hash32, attestingSets []*izar.AttestingSet) ([][]phase0.ValidatorIndex, error) {
 	ptcSize := cfg.GetUintDefault("PTC_SIZE_IZAR", 32)
 	selectionCap := cfg.GetUintDefault("MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000)
+	minSeedLookahead := cfg.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
 
-	return getGenesisPTCWindow(cfg, izarSelectionValidators(vals), genesisBlockHash, ptcSize, selectionCap)
+	activeIndices := make([][]phase0.ValidatorIndex, minSeedLookahead+1)
+
+	for e := range activeIndices {
+		epoch := phase0.Epoch(e)
+
+		attestingSet := attestingSets[e%len(attestingSets)]
+		if attestingSet.Epoch != epoch {
+			return nil, fmt.Errorf("no attesting set for epoch %d", epoch)
+		}
+
+		activeIndices[e] = attestingSetIndices(attestingSet)
+		if len(activeIndices[e]) == 0 {
+			return nil, fmt.Errorf("the attesting set of epoch %d is empty", epoch)
+		}
+	}
+
+	return getGenesisPTCWindow(cfg, izarSelectionValidators(vals), genesisBlockHash, ptcSize, selectionCap, activeIndices)
+}
+
+// genesisActiveIndices returns the validators active at genesis for each epoch the PTC
+// window covers. Before Izar they are the same for every epoch.
+func genesisActiveIndices(clConfig *beaconconfig.Config, validators []*phase0.Validator) ([][]phase0.ValidatorIndex, error) {
+	indices := make([]phase0.ValidatorIndex, 0, len(validators))
+
+	for i, validator := range validators {
+		if validator.ActivationEpoch == 0 && validator.ExitEpoch > phase0.Epoch(0) {
+			indices = append(indices, phase0.ValidatorIndex(i)) //nolint:gosec,nolintlint // index within validator slice bounds
+		}
+	}
+
+	if len(indices) == 0 {
+		return nil, fmt.Errorf("no active validators at genesis")
+	}
+
+	activeIndices := make([][]phase0.ValidatorIndex, clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)+1)
+	for e := range activeIndices {
+		activeIndices[e] = indices
+	}
+
+	return activeIndices, nil
 }
 
 // getGenesisPTCWindow computes the PTC window with committees of ptcSize members, weighting
-// effective balances against maxEffectiveBalance.
+// effective balances against maxEffectiveBalance. activeIndices holds the active validators
+// of each epoch from the genesis epoch on, which the beacon committees are drawn from.
 func getGenesisPTCWindow(
 	clConfig *beaconconfig.Config,
 	validators []*phase0.Validator,
 	genesisBlockHash phase0.Hash32,
 	ptcSize uint64,
 	maxEffectiveBalance uint64,
+	activeIndices [][]phase0.ValidatorIndex,
 ) ([][]phase0.ValidatorIndex, error) {
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	minSeedLookahead := clConfig.GetUintDefault("MIN_SEED_LOOKAHEAD", 1)
 
 	totalSlots := (2 + minSeedLookahead) * slotsPerEpoch
-
-	activeIndices := make([]phase0.ValidatorIndex, 0, len(validators))
-
-	for i, validator := range validators {
-		if validator.ActivationEpoch == 0 && validator.ExitEpoch > phase0.Epoch(0) {
-			activeIndices = append(activeIndices, phase0.ValidatorIndex(i)) //nolint:gosec,nolintlint // index within validator slice bounds
-		}
-	}
-
-	if len(activeIndices) == 0 {
-		return nil, fmt.Errorf("no active validators at genesis")
-	}
 
 	ptcWindow := make([][]phase0.ValidatorIndex, totalSlots)
 
@@ -73,11 +109,11 @@ func getGenesisPTCWindow(
 
 	domainPTCAttester := clConfig.GetBytesDefault("DOMAIN_PTC_ATTESTER", []byte{0x0c, 0x00, 0x00, 0x00})
 	domainBeaconAttester := clConfig.GetBytesDefault("DOMAIN_BEACON_ATTESTER", []byte{0x01, 0x00, 0x00, 0x00})
-	committeesPerSlot := getCommitteeCountPerSlot(clConfig, uint64(len(activeIndices)))
 
 	// Compute PTC for current epoch and lookahead epochs
 	for e := uint64(0); e <= minSeedLookahead; e++ {
 		epoch := phase0.Epoch(e)
+		committeesPerSlot := getCommitteeCountPerSlot(clConfig, uint64(len(activeIndices[e])))
 
 		// Seed for beacon committees (determines which validators are assigned to which slot)
 		attesterSeed := computeGenesisSeed(genesisBlockHash, epoch, phase0.DomainType(domainBeaconAttester))
@@ -91,7 +127,7 @@ func getGenesisPTCWindow(
 
 			// Get concatenated committee indices for this slot
 			slotCandidates := getSlotCommitteeIndices(
-				activeIndices, attesterSeed, s, slotsPerEpoch, committeesPerSlot,
+				activeIndices[e], attesterSeed, s, slotsPerEpoch, committeesPerSlot,
 				uint8(shuffleRoundCount), //nolint:gosec,nolintlint // capped at 255 above
 			)
 
