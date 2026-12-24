@@ -316,7 +316,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		}
 	}
 
-	if value, _ := hex.DecodeString("650813970237b763f6d3336a5f758635603fc3c76fc0bd89376c469051a4104f83cf1679d62d3200"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("6fc0bd89376c469051a4104f83cf1679d62d3200650813970237b763f6d3336a5f758635603fc3c7"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 0: %x", validators[0].PQKeys.XMSSPublicKey)
 	}
 
@@ -334,7 +334,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("failed to read xmss pubkey cache: %v", err)
 	}
 
-	if value, _ := hex.DecodeString("99d7d10373458edbb99767f8d33a052bef7a9d4e545bc3ce8e110849810eebed78f6e495e98a7516"); !bytes.Equal(validators[1].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("545bc3ce8e110849810eebed78f6e495e98a751699d7d10373458edbb99767f8d33a052bef7a9d4e"); !bytes.Equal(validators[1].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 1: %x", validators[1].PQKeys.XMSSPublicKey)
 	}
 
@@ -349,7 +349,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	paramsFile := strings.TrimSuffix(cacheFiles[0], ".bin") + ".json"
 
 	paramsData, err := os.ReadFile(paramsFile)
-	if err != nil || string(paramsData) != `{"leanvm":"0.24","xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
+	if err != nil || string(paramsData) != `{"leanvm":"0.25","xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
 		t.Fatalf("unexpected xmss key parameters %q (%v)", paramsData, err)
 	}
 
@@ -418,7 +418,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected keys of an unnamed leanVM release to be refused")
 	}
 
-	for _, partial := range []string{`{"leanvm":"0.24"}`, `{"leanvm":"0.24","xmss_leaves":"0:1023"}`, `{"leanvm":"0.24","vrf_slots":"0:4095"}`} {
+	for _, partial := range []string{`{"leanvm":"0.25"}`, `{"leanvm":"0.25","xmss_leaves":"0:1023"}`, `{"leanvm":"0.25","vrf_slots":"0:4095"}`} {
 		paramsData = []byte(partial)
 
 		if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots}); err == nil {

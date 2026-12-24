@@ -5,7 +5,7 @@ A tool for generating Ethereum consensus layer (beacon chain) genesis states for
 ## Features
 
 - Generate beacon chain genesis states from execution layer genesis and validator configurations
-- Support for all forks up to Izar (consensus-specs v1.7.0)
+- Support for all forks up to Izar (consensus-specs v1.7.3)
 - leanXMSS public keys and VRF roots for the validators and builders of an Izar genesis, derived from mnemonics or read from precomputed key files
 - Support for validator onboarding via mnemonics or direct key imports
 - Configurable genesis parameters
@@ -126,21 +126,22 @@ eth-genesis-state-generator beaconchain \
 
 #### Izar Genesis
 
-With `IZAR_FORK_EPOCH: 0` the genesis state is the Izar `BeaconState` of consensus-specs v1.7.0. Izar replaces BLS signatures with leanXMSS (EIP-8530), so the state differs from a Heze genesis in more than its fork version:
+With `IZAR_FORK_EPOCH: 0` the genesis state is the Izar `BeaconState` of consensus-specs v1.7.3. Izar replaces BLS signatures with leanXMSS (EIP-8530) and has validators attest in a core and a rotating orbit (EIP-8558), so the state differs from a Heze genesis in more than its fork version:
 
 - Validators and builders are identified by a 40-byte leanXMSS public key, and each validator has a 40-byte VRF root. There are no sync committees.
 - A validator is the record `get_validator_from_deposit` creates for a deposit of its balance. It has no withdrawal credentials: its `execution_address` is the address in the credentials, and its `max_effective_balance` is its sweep threshold (EIP-8148). The threshold is read from bytes 1 and 2 of the credentials, a little-endian count of `EFFECTIVE_BALANCE_INCREMENT`: `0x012000...` asks for 32 ETH, `0x020008...` for 2,048 ETH. Credentials that leave these bytes zero, or name a threshold outside 32 to 8,192 ETH, get `MAX_EFFECTIVE_BALANCE_IZAR` (8,192 ETH), whatever their prefix. Set the bytes with `wd_prefix` in the mnemonics file (`wd_prefix: "0x012000"`) or in the credentials of `--additional-validators`.
 - Izar creates no validators with BLS (`0x00`) withdrawal credentials. Such a genesis validator gets no execution address and a 32 ETH threshold, so its balance cannot be withdrawn. Use `0x01` or `0x02` credentials.
-- Proposers and payload timeliness committees are weighted against `MAX_EFFECTIVE_BALANCE_IZAR`, and the committees have `PTC_SIZE_IZAR` members.
+- `attesting_sets` holds the sets of epochs `0` and `1` as `initialize_attesting_sets` computes them: a core of at most `CORE_SIZE` validators, the largest effective balances first, and an orbit of `ORBIT_SIZE` validators drawn from the other candidates. `CORE_SIZE` and `ORBIT_SIZE` are read from the config (spec defaults `7168` and `1024`). `core_entry_balance` is `0`. Each attesting set needs at least `SLOTS_PER_EPOCH` validators.
+- Proposers are drawn from all active validators, the payload timeliness committees from the committees of the attesting sets. Both are weighted against `MAX_EFFECTIVE_BALANCE_IZAR`, and the committees have `PTC_SIZE_IZAR` members.
 
-Keys from mnemonics follow [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md): the account seed is the key at `m/5326/3600/<chain_id>/<role>/<index>` of the BIP-39 seed (empty passphrase), with `chain_id` the `DEPOSIT_CHAIN_ID` of the consensus config and role `0` for validators, `1` for builders (mnemonic entries with the `0xB0` withdrawal prefix). The keys are those of [leanVM](https://github.com/leanEthereum/leanVM) `0.24.0`. Builders have no VRF root. No BLS keys are derived.
+Keys from mnemonics follow [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md): the account seed is the key at `m/5326/3600/<chain_id>/<role>/<index>` of the BIP-39 seed (empty passphrase), with `chain_id` the `DEPOSIT_CHAIN_ID` of the consensus config and role `0` for validators, `1` for builders (mnemonic entries with the `0xB0` withdrawal prefix). The keys are those of [leanVM](https://github.com/leanEthereum/leanVM) `0.25.0`. Builders have no VRF root. No BLS keys are derived.
 
 A key is built over a range, and a key over another range is another key, so the ranges are parameters of the network: `--xmss-leaves` is the range of leaves a leanXMSS key signs at, `--vrf-slots` the range of slots a VRF key proves, both `first:last` with both ends included, or `full`.
 
 Deriving keys is slow for large ranges, so they are best precomputed with [`eth2-val-tools pq-keys`](https://github.com/ethpandaops/eth2-val-tools), whose key files this tool reads:
 
 - `--xmss-pubkey-cache <dir>` reads and stores `<dir>/<mnemonic fingerprint>-<chain_id>-<role>.bin` (role `validator` or `builder`). The record of account `i` is the 80 bytes at offset `80*i`: the 40-byte public key, then the 40-byte VRF root (zero for builders). The fingerprint is the first 8 bytes of `sha256("leanxmss-erc8517-keys" || BIP-39 seed)` in hex.
-- The `.json` file of the same name names the leanVM release and the ranges of the keys, `{"leanvm":"0.24","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. Key files of another leanVM release, or over other ranges than the given ones, are refused. A key file without this file is not used: in the cache directory it is refused, at the URL its keys are derived instead.
+- The `.json` file of the same name names the leanVM release and the ranges of the keys, `{"leanvm":"0.25","xmss_leaves":"0:65535","vrf_slots":"0:1048575"}`. Key files of another leanVM release, or over other ranges than the given ones, are refused. A key file without this file is not used: in the cache directory it is refused, at the URL its keys are derived instead.
 - `--xmss-pubkey-url <base url>` fetches the needed part of the same files from a remote location.
 - Keys found in neither place are derived, which needs `--xmss-leaves` and for validators `--vrf-slots`, unless a parameters file names the ranges.
 

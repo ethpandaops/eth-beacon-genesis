@@ -27,7 +27,7 @@ const (
 	xmssParamsFileExt = ".json"
 
 	// PQKeyLeanVM is the leanVM release of the keys this tool reads and derives.
-	PQKeyLeanVM = "0.24"
+	PQKeyLeanVM = "0.25"
 )
 
 // XMSSPubkeySource provides the leanXMSS public keys and VRF roots of the ERC-8517

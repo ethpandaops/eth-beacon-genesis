@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
@@ -20,13 +21,13 @@ import (
 )
 
 // expectedEmptyIzarExecutionRequestsRootHex is the hash_tree_root of an empty Izar
-// ExecutionRequests (11 progressive lists, so it is preset-independent), as the
-// consensus-specs v1.7.0 pyspec computes it.
-const expectedEmptyIzarExecutionRequestsRootHex = "e66a5f7f5fe3d39e728d6fa244beb45fada1f16d1c4704220067381c03e6af6b"
+// ExecutionRequests (7 progressive lists, so it is preset-independent), as the
+// consensus-specs v1.7.3 pyspec computes it.
+const expectedEmptyIzarExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
 
 // expectedIzarStateJSONKeys are the fields of the Izar BeaconState (consensus-specs
-// v1.7.0): the Heze state without the sync committees and the PQ registrations, with the
-// preregistration lists.
+// v1.7.3): the Heze state without the sync committees and the PQ registrations, with the
+// attesting sets.
 var expectedIzarStateJSONKeys = []string{
 	"genesis_time",
 	"genesis_validators_root",
@@ -68,8 +69,8 @@ var expectedIzarStateJSONKeys = []string{
 	"latest_execution_payload_bid",
 	"payload_expected_withdrawals",
 	"ptc_window",
-	"validator_preregistrations",
-	"builder_preregistrations",
+	"attesting_sets",
+	"core_entry_balance",
 }
 
 var expectedIzarValidatorJSONKeys = []string{
@@ -87,6 +88,13 @@ var expectedIzarValidatorJSONKeys = []string{
 }
 
 func newTestIzarConfig(t *testing.T, preset string) *beaconconfig.Config {
+	t.Helper()
+
+	return newTestIzarConfigWith(t, preset, "")
+}
+
+// newTestIzarConfigWith returns a config that starts on Izar. extra is appended to it.
+func newTestIzarConfigWith(t *testing.T, preset, extra string) *beaconconfig.Config {
 	t.Helper()
 
 	cfgYAML := fmt.Sprintf(`PRESET_BASE: %q
@@ -115,7 +123,7 @@ IZAR_FORK_VERSION: 0x09000000
 IZAR_FORK_EPOCH: 0
 `, preset)
 
-	return loadTestConfig(t, cfgYAML)
+	return loadTestConfig(t, cfgYAML+extra)
 }
 
 // newTestPQKeys returns distinct, deterministic key material for a test validator.
@@ -183,22 +191,24 @@ func TestIzarPresetConstants(t *testing.T) {
 		"mainnet": {
 			{"PTC_SIZE_IZAR", 32},
 			{"MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000},
-			{"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 64},
-			{"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 4},
-			{"PREREGISTRATIONS_LIMIT", 524_288},
-			{"PREREGISTRATION_EXPIRY_EPOCHS", 8192},
-			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
-			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
+			{"ATTESTING_SET_EPOCHS", 3},
+			{"ATTESTING_SET_LIMIT", 16_384},
+			{"MAX_ATTESTATIONS_IZAR", 16},
+			{"MAX_ATTESTATION_SIGNATURES_PER_BLOCK", 1024},
+			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 128},
+			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 128},
+			{"MAX_ATTESTER_SLASHINGS_IZAR", 64},
 		},
 		"minimal": {
 			{"PTC_SIZE_IZAR", 8},
 			{"MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000},
-			{"MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 64},
-			{"MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD", 4},
-			{"PREREGISTRATIONS_LIMIT", 64},
-			{"PREREGISTRATION_EXPIRY_EPOCHS", 8},
-			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
-			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
+			{"ATTESTING_SET_EPOCHS", 3},
+			{"ATTESTING_SET_LIMIT", 16_384},
+			{"MAX_ATTESTATIONS_IZAR", 16},
+			{"MAX_ATTESTATION_SIGNATURES_PER_BLOCK", 128},
+			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 64},
+			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 16},
+			{"MAX_ATTESTER_SLASHINGS_IZAR", 32},
 		},
 	}
 
@@ -225,7 +235,7 @@ func TestIzarGenesisState(t *testing.T) {
 
 	for _, preset := range []string{"minimal", "mainnet"} {
 		t.Run(preset, func(t *testing.T) {
-			clConfig := newTestIzarConfig(t, preset)
+			clConfig := newTestIzarConfigWith(t, preset, "CORE_SIZE: 40\nORBIT_SIZE: 8\n")
 			elGenesis := newTestELGenesis()
 
 			if got := GetGenesisForkVersion(clConfig); got != spec.DataVersionIzar {
@@ -256,6 +266,7 @@ func TestIzarGenesisState(t *testing.T) {
 
 			verifyIzarGenesisFields(t, clConfig, state, validatorCount, builderCount)
 			verifyIzarGenesisBidAndHeader(t, clConfig, elGenesis.ToBlock().Hash(), state)
+			verifyIzarAttestingSets(t, clConfig, elGenesis.ToBlock().Hash(), state)
 			verifyIzarRoundTrips(t, builder, clConfig, versionedState, preset)
 		})
 	}
@@ -284,10 +295,6 @@ func verifyIzarGenesisFields(t *testing.T, clConfig *beaconconfig.Config, state 
 		len(state.PreviousEpochParticipation) != validatorCount ||
 		len(state.CurrentEpochParticipation) != validatorCount {
 		t.Error("per-validator lists do not match the validator count")
-	}
-
-	if len(state.ValidatorPreregistrations) != 0 || len(state.BuilderPreregistrations) != 0 {
-		t.Error("genesis state has preregistrations")
 	}
 
 	wantRoot, err := beaconutils.GetDynSSZ(clConfig).HashTreeRoot(beaconutils.ProgressiveIzarValidatorList(state.Validators))
@@ -352,12 +359,66 @@ func verifyIzarGenesisFields(t *testing.T, clConfig *beaconconfig.Config, state 
 	}
 }
 
+// verifyIzarAttestingSets checks the attesting sets of a state of newTestIzarValidators(64, 2)
+// with a CORE_SIZE of 40 and an ORBIT_SIZE of 8.
+func verifyIzarAttestingSets(t *testing.T, clConfig *beaconconfig.Config, blockHash [32]byte, state *izar.BeaconState) {
+	t.Helper()
+
+	if len(state.AttestingSets) != 3 {
+		t.Fatalf("got %d attesting sets, want ATTESTING_SET_EPOCHS = 3", len(state.AttestingSets))
+	}
+
+	if state.CoreEntryBalance != 0 {
+		t.Errorf("core entry balance = %d, want 0", state.CoreEntryBalance)
+	}
+
+	for epoch, set := range state.AttestingSets[:2] {
+		if set.Epoch != phase0.Epoch(epoch) {
+			t.Errorf("attesting set %d is of epoch %d", epoch, set.Epoch)
+		}
+
+		if len(set.Core) != 40 || len(set.Orbit) != 8 || set.OrbitCandidateCount != 24 {
+			t.Errorf("attesting set of epoch %d: %d core, %d orbit of %d candidates, want 40, 8 of 24", epoch, len(set.Core), len(set.Orbit), set.OrbitCandidateCount)
+		}
+
+		seen := make(map[phase0.ValidatorIndex]bool, 48)
+		for _, index := range append(append([]phase0.ValidatorIndex{}, set.Core...), set.Orbit...) {
+			if seen[index] {
+				t.Errorf("validator %d is twice in the attesting set of epoch %d", index, epoch)
+			}
+
+			seen[index] = true
+		}
+	}
+
+	// The core is the largest effective balances first: the validators with 4,096 ETH lead
+	// it, and the 0x00 validators capped at 32 ETH rank with the other 32 ETH ones.
+	for rank, index := range state.AttestingSets[0].Core[:11] {
+		if state.Validators[index].EffectiveBalance != 4_096_000_000_000 {
+			t.Errorf("core rank %d is validator %d with effective balance %d", rank, index, state.Validators[index].EffectiveBalance)
+		}
+	}
+
+	if last := state.AttestingSets[2]; last.Epoch != 0 || len(last.Core) != 0 || len(last.Orbit) != 0 || last.OrbitCandidateCount != 0 {
+		t.Errorf("the unused attesting set is not empty: %+v", *last)
+	}
+
+	wantWindow, err := beaconutils.GetGenesisPTCWindowIzar(clConfig, state.Validators, phase0.Hash32(blockHash), state.AttestingSets)
+	if err != nil {
+		t.Fatalf("GetGenesisPTCWindowIzar() failed: %v", err)
+	}
+
+	if fmt.Sprint(state.PTCWindow) != fmt.Sprint(wantWindow) {
+		t.Error("the ptc window is not drawn from the attesting sets")
+	}
+}
+
 func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, blockHash [32]byte, state *izar.BeaconState) {
 	t.Helper()
 
 	dynSsz := beaconutils.GetDynSSZ(clConfig)
 
-	requestsRoot, err := dynSsz.HashTreeRoot(&izar.ExecutionRequests{})
+	requestsRoot, err := dynSsz.HashTreeRoot(&heze.ExecutionRequests{})
 	if err != nil {
 		t.Fatalf("failed to hash empty execution requests: %v", err)
 	}
@@ -377,7 +438,7 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 
 	bodyRoot, err := dynSsz.HashTreeRoot(&izar.BeaconBlockBody{
 		SignedExecutionPayloadBid: &izar.SignedExecutionPayloadBid{Message: bid},
-		ParentExecutionRequests:   &izar.ExecutionRequests{},
+		ParentExecutionRequests:   &heze.ExecutionRequests{},
 	})
 	if err != nil {
 		t.Fatalf("failed to hash genesis block body: %v", err)
@@ -483,6 +544,15 @@ func TestIzarGenesisNeedsPQKeys(t *testing.T) {
 				t.Fatalf("BuildState() error = %v, want one containing %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestIzarGenesisNeedsAttestingSet(t *testing.T) {
+	builder := NewGenesisBuilder(newTestELGenesis(), newTestIzarConfig(t, "minimal"))
+	builder.AddValidators(newTestIzarValidators(4, 0))
+
+	if _, err := builder.BuildState(); err == nil || !strings.Contains(err.Error(), "attesting set") {
+		t.Fatalf("BuildState() error = %v, want an attesting set error", err)
 	}
 }
 
