@@ -29,7 +29,7 @@ func newTestAttestingSetValidators() []*izar.Validator {
 }
 
 // TestGetGenesisAttestingSetsMatchesPyspec compares the attesting sets with the ones
-// initialize_attesting_sets of the consensus-specs v1.7.2 pyspec computes for the same
+// initialize_attesting_sets of the consensus-specs v1.7.3 pyspec computes for the same
 // validators, with every randao mix set to the block hash.
 func TestGetGenesisAttestingSetsMatchesPyspec(t *testing.T) {
 	clConfig := createTestConfig(t, "minimal", map[string]any{

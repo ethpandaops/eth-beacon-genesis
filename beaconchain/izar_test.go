@@ -20,12 +20,12 @@ import (
 )
 
 // expectedEmptyIzarExecutionRequestsRootHex is the hash_tree_root of an empty Izar
-// ExecutionRequests (9 progressive lists, so it is preset-independent), as the
-// consensus-specs v1.7.2 pyspec computes it.
-const expectedEmptyIzarExecutionRequestsRootHex = "ab2025c5114a8062982fcb771df57ebd27ff240d14acaf543e6e5f356d1053c1"
+// ExecutionRequests (7 progressive lists, so it is preset-independent), as the
+// consensus-specs v1.7.3 pyspec computes it.
+const expectedEmptyIzarExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
 
 // expectedIzarStateJSONKeys are the fields of the Izar BeaconState (consensus-specs
-// v1.7.2): the Heze state without the sync committees and the PQ registrations, with the
+// v1.7.3): the Heze state without the sync committees and the PQ registrations, with the
 // attesting sets.
 var expectedIzarStateJSONKeys = []string{
 	"genesis_time",
@@ -197,8 +197,6 @@ func TestIzarPresetConstants(t *testing.T) {
 			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 128},
 			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 128},
 			{"MAX_ATTESTER_SLASHINGS_IZAR", 64},
-			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
-			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
 		},
 		"minimal": {
 			{"PTC_SIZE_IZAR", 8},
@@ -210,8 +208,6 @@ func TestIzarPresetConstants(t *testing.T) {
 			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 64},
 			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 16},
 			{"MAX_ATTESTER_SLASHINGS_IZAR", 32},
-			{"MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", 16},
-			{"MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD", 16},
 		},
 	}
 

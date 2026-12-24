@@ -28,7 +28,7 @@ type izarBuilder struct {
 	validators      []*validators.Validator
 }
 
-// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.2). Izar
+// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.3). Izar
 // replaces BLS with leanXMSS (EIP-8530), so every validator and builder needs PQ keys, and
 // has validators attest in a core and a rotating orbit instead of all at once (EIP-8558).
 func NewIzarBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
