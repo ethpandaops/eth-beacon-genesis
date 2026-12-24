@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
@@ -417,7 +418,7 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 
 	dynSsz := beaconutils.GetDynSSZ(clConfig)
 
-	requestsRoot, err := dynSsz.HashTreeRoot(&izar.ExecutionRequests{})
+	requestsRoot, err := dynSsz.HashTreeRoot(&heze.ExecutionRequests{})
 	if err != nil {
 		t.Fatalf("failed to hash empty execution requests: %v", err)
 	}
@@ -437,7 +438,7 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 
 	bodyRoot, err := dynSsz.HashTreeRoot(&izar.BeaconBlockBody{
 		SignedExecutionPayloadBid: &izar.SignedExecutionPayloadBid{Message: bid},
-		ParentExecutionRequests:   &izar.ExecutionRequests{},
+		ParentExecutionRequests:   &heze.ExecutionRequests{},
 	})
 	if err != nil {
 		t.Fatalf("failed to hash genesis block body: %v", err)
