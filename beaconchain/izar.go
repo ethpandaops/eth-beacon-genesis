@@ -10,6 +10,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -28,7 +29,7 @@ type izarBuilder struct {
 	validators      []*validators.Validator
 }
 
-// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.2). Izar
+// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.3). Izar
 // replaces BLS with leanXMSS (EIP-8530), so every validator and builder needs PQ keys, and
 // has validators attest in a core and a rotating orbit instead of all at once (EIP-8558).
 func NewIzarBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
@@ -60,7 +61,8 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("extra data is %d bytes, max is %d", len(extra), 32)
 	}
 
-	emptyExecutionRequests := &izar.ExecutionRequests{}
+	// Izar has the ExecutionRequests of Heze.
+	emptyExecutionRequests := &heze.ExecutionRequests{}
 
 	executionRequestsRoot, err := b.dynSsz.HashTreeRoot(emptyExecutionRequests)
 	if err != nil {
