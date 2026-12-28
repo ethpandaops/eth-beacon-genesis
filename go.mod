@@ -3,7 +3,7 @@ module github.com/ethpandaops/eth-beacon-genesis
 go 1.26.10
 
 require (
-	github.com/ethereum/go-ethereum v1.17.11
+	github.com/ethereum/go-ethereum v1.17.12
 	github.com/ethpandaops/go-eth2-client v0.1.16-0.20261224223946-de92e58a0e3c
 	github.com/herumi/bls-eth-go-binary v1.39.0
 	github.com/holiman/uint256 v1.3.2
@@ -11,12 +11,12 @@ require (
 	github.com/protolambda/bls12-381-util v0.1.0
 	github.com/sirupsen/logrus v1.10.2
 	github.com/tyler-smith/go-bip39 v1.1.0
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.16.3
 	github.com/wealdtech/go-eth2-util v1.8.2
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
-	leanvm.org/go v0.25.0
+	leanvm.org/go v0.26.0
 )
 
 require (
