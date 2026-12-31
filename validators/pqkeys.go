@@ -2,21 +2,21 @@ package validators
 
 import (
 	"fmt"
+	"math/bits"
 
 	leanpq "leanvm.org/go"
 )
 
 // XMSSPublicKey returns the leanXMSS public key of an ERC-8517 leanXMSS seed over a
-// range of leaves.
+// range of leaves, which must be the first 2^b.
 func XMSSPublicKey(seed [32]byte, leaves PQRange) (pubkey [XMSSPubkeySize]byte, err error) {
-	var key *leanpq.XmssSecretKey
-
-	if leaves.Full() {
-		key, err = leanpq.XmssSecretKeyFromSeed(seed)
-	} else {
-		key, err = leanpq.XmssSecretKeyFromSeedPruned(seed, leaves.First, leaves.Last)
+	count := uint64(leaves.Last) + 1
+	if leaves.First != 0 || bits.OnesCount64(count) != 1 {
+		return pubkey, fmt.Errorf("leanXMSS leaves %s are not the first 2^b leaves", leaves)
 	}
 
+	//nolint:gosec // G115: at most 32.
+	key, err := leanpq.XmssSecretKeyFromSeedPruned(seed, uint32(bits.TrailingZeros64(count)))
 	if err != nil {
 		return pubkey, fmt.Errorf("failed to build leanXMSS key over leaves %s: %w", leaves, err)
 	}

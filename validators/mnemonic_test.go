@@ -349,7 +349,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 	paramsFile := strings.TrimSuffix(cacheFiles[0], ".bin") + ".json"
 
 	paramsData, err := os.ReadFile(paramsFile)
-	if err != nil || string(paramsData) != `{"leanvm":"0.25","xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
+	if err != nil || string(paramsData) != `{"leanvm":"0.27","xmss_leaves":"0:1023","vrf_slots":"0:4095"}`+"\n" {
 		t.Fatalf("unexpected xmss key parameters %q (%v)", paramsData, err)
 	}
 
@@ -418,7 +418,7 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("expected keys of an unnamed leanVM release to be refused")
 	}
 
-	for _, partial := range []string{`{"leanvm":"0.25"}`, `{"leanvm":"0.25","xmss_leaves":"0:1023"}`, `{"leanvm":"0.25","vrf_slots":"0:4095"}`} {
+	for _, partial := range []string{`{"leanvm":"0.27"}`, `{"leanvm":"0.27","xmss_leaves":"0:1023"}`, `{"leanvm":"0.27","vrf_slots":"0:4095"}`} {
 		paramsData = []byte(partial)
 
 		if _, err = GenerateValidatorsByMnemonic(mnemonicsFile, &XMSSPubkeySource{URL: server.URL + "/keys", ChainID: 1337, XMSSLeaves: leaves, VRFSlots: slots}); err == nil {
