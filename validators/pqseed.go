@@ -12,10 +12,12 @@ import (
 const (
 	pqMasterKeyDomain = "Ethereum PQ seed"
 	pqPurpose         = 5326
-	pqCoinType        = 3600
-	pqHardenedOffset  = uint64(1) << 31
-	pqXMSSSeedInfo    = "leanXMSS key"
-	pqVRFSeedInfo     = "VRF key"
+	// Genesis validators have their first keys.
+	pqGeneration     = 0
+	pqCoinType       = 3600
+	pqHardenedOffset = uint64(1) << 31
+	pqXMSSSeedInfo   = "leanXMSS key"
+	pqVRFSeedInfo    = "VRF key"
 
 	BuilderWithdrawalPrefix = 0xB0
 )
@@ -65,7 +67,7 @@ func (n pqNode) child(index uint64) (pqNode, error) {
 }
 
 func PQAccountPath(chainID uint64, role PQRole, account uint64) string {
-	return fmt.Sprintf("m/%d/%d/%d/%d/%d", pqPurpose, pqCoinType, chainID, uint64(role), account)
+	return fmt.Sprintf("m/%d/%d/%d/%d/%d/%d", pqPurpose, pqCoinType, chainID, uint64(role), account, pqGeneration)
 }
 
 func checkPQChainID(chainID uint64) error {
@@ -91,7 +93,7 @@ func PQAccountSeed(seed []byte, chainID uint64, role PQRole, account uint64) ([3
 
 	node := newPQNode([]byte(pqMasterKeyDomain), seed)
 
-	for _, index := range []uint64{pqPurpose, pqCoinType, chainID, uint64(role), account} {
+	for _, index := range []uint64{pqPurpose, pqCoinType, chainID, uint64(role), account, pqGeneration} {
 		var err error
 
 		node, err = node.child(index)

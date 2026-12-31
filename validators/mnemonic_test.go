@@ -316,11 +316,11 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		}
 	}
 
-	if value, _ := hex.DecodeString("6fc0bd89376c469051a4104f83cf1679d62d3200650813970237b763f6d3336a5f758635603fc3c7"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("78ebac17253f0085f5b274d087187b3b3374b5c781a095aa2dcfce80432e6e5e8a8f8f148fc2c351"); !bytes.Equal(validators[0].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 0: %x", validators[0].PQKeys.XMSSPublicKey)
 	}
 
-	if value, _ := hex.DecodeString("f45a2e844ded8551890c692d5aaaf28ee029cf6b3fb0c94d0879decfa88a5f2de7dc5ecad351dc74"); !bytes.Equal(validators[0].PQKeys.VRFRoot[:], value) {
+	if value, _ := hex.DecodeString("ae49a2516c779ad2820ae308ba8d451fb179d89557365358bffab10f920d39683f9d71c82b3ad3b1"); !bytes.Equal(validators[0].PQKeys.VRFRoot[:], value) {
 		t.Fatalf("unexpected vrf root for validator 0: %x", validators[0].PQKeys.VRFRoot)
 	}
 
@@ -334,11 +334,11 @@ func TestGenerateValidatorsByMnemonic_PQKeys(t *testing.T) {
 		t.Fatalf("failed to read xmss pubkey cache: %v", err)
 	}
 
-	if value, _ := hex.DecodeString("545bc3ce8e110849810eebed78f6e495e98a751699d7d10373458edbb99767f8d33a052bef7a9d4e"); !bytes.Equal(validators[1].PQKeys.XMSSPublicKey[:], value) {
+	if value, _ := hex.DecodeString("090ecd4b219522ed200d1d708e3488c3630bfe8354c4640dc762e3c5e74eef01acbd6ee643c2b981"); !bytes.Equal(validators[1].PQKeys.XMSSPublicKey[:], value) {
 		t.Fatalf("unexpected xmss public key for validator 1: %x", validators[1].PQKeys.XMSSPublicKey)
 	}
 
-	if value, _ := hex.DecodeString("1221aa5e5e055616fbacec3a649739b65bf82efdc7a6e5c4cf51a686655318cb6ee897bdf908008a"); !bytes.Equal(validators[1].PQKeys.VRFRoot[:], value) {
+	if value, _ := hex.DecodeString("9269c7d64f68c6b1717ab886bd0c6c8f280ff3d309364955ff2a6007777244cf59374880be86ecf4"); !bytes.Equal(validators[1].PQKeys.VRFRoot[:], value) {
 		t.Fatalf("unexpected vrf root for validator 1: %x", validators[1].PQKeys.VRFRoot)
 	}
 

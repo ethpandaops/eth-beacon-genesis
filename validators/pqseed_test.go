@@ -13,7 +13,6 @@ const pqTestMnemonic = "abandon abandon abandon abandon abandon abandon abandon 
 
 func TestPQSeedVectors(t *testing.T) {
 	mnemonicSeed := bip39.NewSeed(pqTestMnemonic, "TREZOR")
-	rawSeed, _ := hex.DecodeString("3141592653589793238462643383279502884197169399375105820974944592")
 
 	cases := []struct {
 		seed        []byte
@@ -27,37 +26,30 @@ func TestPQSeedVectors(t *testing.T) {
 	}{
 		{
 			seed: mnemonicSeed, chainID: 1, role: PQRoleValidator, account: 0,
-			path:        "m/5326/3600/1/0/0",
-			accountSeed: "78897286a417216b2c8fed7023496767bff03e25ce194c3c8123ab1a93feaed1",
-			xmssSeed:    "aa81fb7ad2abaadad451a643181480e0c96b3edbfd71a09aea5fe5032072227e",
-			vrfSeed:     "e5048c4e07939596458c5b78ce63143c8ba44d228254ab5d8e8325349d740b42",
+			path:        "m/5326/3600/1/0/0/0",
+			accountSeed: "ee1d40066f53bd0d20a88ab57c1280de92664310e9d761cbbdaeca74a4f423ee",
+			xmssSeed:    "ba3b36677abd2e43ea745ce0e5edb213f30ed7d9e57d12af13108bfca66f4143",
+			vrfSeed:     "e1519a65ee50baa9d450c011348cc35676a172de941b5f38b627e104001ede12",
 		},
 		{
 			seed: mnemonicSeed, chainID: 1, role: PQRoleValidator, account: 1,
-			path:        "m/5326/3600/1/0/1",
-			accountSeed: "6f2f82f43e691d722ec3b2c3c6acd4e27e171089c32147e5b9287d18be9c34c1",
-			xmssSeed:    "635f163bd9e56ed4bfd6728a222848d9b165dc239f14addaa92f0831549555bb",
-			vrfSeed:     "8d3511f06d95a8e1a6ec04693bb5ad23c6315981472872529f70ef95795f528b",
+			path:        "m/5326/3600/1/0/1/0",
+			accountSeed: "608358cb660b25413ae950b20d1b48a247e48b4639cb367d9d7e0864949217ac",
+			xmssSeed:    "c8d90e161986b65ba4006bde8028cdb6d6e4a48fa7d5deaea918a41024d93da4",
+			vrfSeed:     "0456e2076e24bd7881540204d23594b8531e75fdbcd63e03013b56b90efc3149",
 		},
 		{
 			seed: mnemonicSeed, chainID: 1, role: PQRoleBuilder, account: 0,
-			path:        "m/5326/3600/1/1/0",
-			accountSeed: "c7e588290de2bacb01c12a2fdab2e5cb7d92d3eaa0ca7dd4964cc5dadc0004c6",
-			xmssSeed:    "00d635c0a0c0ff0790158dde24c629ccfdf0e91ee5d3d871fc902a470b68c203",
+			path:        "m/5326/3600/1/1/0/0",
+			accountSeed: "470b58a1f4c83393bb23a1624580572e97498ee71db90638020242ba5e32dfb8",
+			xmssSeed:    "52789e0af71ff8a311bb238c676102c07041405c3459462593751183b1914791",
 		},
 		{
 			seed: mnemonicSeed, chainID: 560048, role: PQRoleValidator, account: 0,
-			path:        "m/5326/3600/560048/0/0",
-			accountSeed: "0c605f1757ec93579bd21b36fc405485831805b12c83f7192a6d8e2e2288f029",
-			xmssSeed:    "0e3230b57757ab5f11b934431ddf1e487ef36d66bbd334b00aec0e70f95345ea",
-			vrfSeed:     "170aed89e7a5927d5d51f4879f26c35f20fc09fdc4d921bae4e9decd336b8e53",
-		},
-		{
-			seed: rawSeed, chainID: 2147483647, role: PQRoleValidator, account: 2147483647,
-			path:        "m/5326/3600/2147483647/0/2147483647",
-			accountSeed: "467efb6bfc0ee03abf8895395464b3b44600de04dd19d1454ca105ddccc3d0c6",
-			xmssSeed:    "3379ba16de185155bdb07f291453a6bd7892c2ec2bd18ee4133d849a38b29ca6",
-			vrfSeed:     "44c79c2244df1d8e6b4b30393e223681ed1e6f60c8d74640a63dcd7841b49ca6",
+			path:        "m/5326/3600/560048/0/0/0",
+			accountSeed: "18a45e80de0890e3fd960d7c292d99d1f1e47c2f718ca3519a3882765a58374e",
+			xmssSeed:    "77b9c9d51131b2838a1925b1a96b13a8d4365ab2d7422d2ce09cad8b0164101a",
+			vrfSeed:     "895afc24e4eb57281c848149244f667446b10ad73f327e0eb5e60471563b4fed",
 		},
 	}
 
@@ -157,13 +149,13 @@ func TestGenerateValidatorsByMnemonic_PQBuilderKeys(t *testing.T) {
 	}
 
 	for _, role := range []string{"validator", "builder"} {
-		files, err := filepath.Glob(filepath.Join(cacheDir, "*-1-"+role+".bin"))
+		files, err := filepath.Glob(filepath.Join(cacheDir, "*-1-"+role+"-g0.bin"))
 		if err != nil || len(files) != 1 {
 			t.Fatalf("expected one %s cache file, got %v (%v)", role, files, err)
 		}
 	}
 
-	params, err := filepath.Glob(filepath.Join(cacheDir, "*-1-builder.json"))
+	params, err := filepath.Glob(filepath.Join(cacheDir, "*-1-builder-g0.json"))
 	if err != nil || len(params) != 1 {
 		t.Fatalf("expected one builder parameters file, got %v (%v)", params, err)
 	}

@@ -88,12 +88,12 @@ func computeOrbitIndices(orbitCandidates []phase0.ValidatorIndex, seed phase0.Ro
 // GetGenesisAttestingSets is initialize_attesting_sets at the genesis epoch:
 // the attesting sets of the genesis epoch and the next, at their position modulo
 // ATTESTING_SET_EPOCHS, and empty sets of epoch 0 elsewhere. The core is the CORE_SIZE
-// candidates with the largest effective balances, and each epoch draws an orbit of
+// candidates with the largest effective balances, sorted by index, and each epoch draws an orbit of
 // ORBIT_SIZE validators from the candidates outside it.
 func GetGenesisAttestingSets(clConfig *beaconconfig.Config, validators []*izar.Validator, genesisBlockHash phase0.Hash32) ([]*izar.AttestingSet, error) {
 	setEpochs := clConfig.GetUintDefault("ATTESTING_SET_EPOCHS", 3)
 	setLimit := clConfig.GetUintDefault("ATTESTING_SET_LIMIT", 16384)
-	coreSize := clConfig.GetUintDefault("CORE_SIZE", 7168)
+	coreSize := clConfig.GetUintDefault("CORE_SIZE", 5120)
 	orbitSize := clConfig.GetUintDefault("ORBIT_SIZE", 1024)
 	slotsPerEpoch := clConfig.GetUintDefault("SLOTS_PER_EPOCH", 32)
 	farFutureEpoch := phase0.Epoch(clConfig.GetUintDefault("FAR_FUTURE_EPOCH", 18446744073709551615))
@@ -141,6 +141,8 @@ func GetGenesisAttestingSets(clConfig *beaconconfig.Config, validators []*izar.V
 	sort.Slice(eligible, func(i, j int) bool { return ranks[eligible[i]].less(ranks[eligible[j]]) })
 
 	core := eligible[:min(coreSize, uint64(len(eligible)))]
+	sort.Slice(core, func(i, j int) bool { return core[i] < core[j] })
+
 	coreIndices := make(map[phase0.ValidatorIndex]bool, len(core))
 
 	for _, index := range core {

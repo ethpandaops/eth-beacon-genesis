@@ -22,6 +22,9 @@ const BuilderWithdrawalPrefix = validators.BuilderWithdrawalPrefix
 // (BLS_WITHDRAWAL_PREFIX).
 const blsWithdrawalPrefix = 0x00
 
+// pqValidatorVersion is PQ_VALIDATOR_VERSION, of validators with an XMSS key.
+const pqValidatorVersion = 3
+
 // payloadBuilderVersion is the version assigned to execution payload builders in the
 // builder registry (PAYLOAD_BUILDER_VERSION).
 const payloadBuilderVersion = 0
@@ -274,7 +277,7 @@ func GetGenesisValidatorsIzar(cfg *beaconconfig.Config, vals []*validators.Valid
 		effectiveBalance := min(balance-balance%limits.EffectiveBalanceIncrement, maxEffectiveBalance)
 
 		validator := &izar.Validator{
-			ValidatorVersion:           0,
+			ValidatorVersion:           pqValidatorVersion,
 			PublicKey:                  izar.XMSSPubKey(val.PQKeys.XMSSPublicKey),
 			VRFRoot:                    izar.VRFRoot(val.PQKeys.VRFRoot),
 			ExecutionAddress:           executionAddress,

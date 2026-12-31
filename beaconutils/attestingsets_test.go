@@ -29,7 +29,7 @@ func newTestAttestingSetValidators() []*izar.Validator {
 }
 
 // TestGetGenesisAttestingSetsMatchesPyspec compares the attesting sets with the ones
-// initialize_attesting_sets of the consensus-specs v1.7.3 pyspec computes for the same
+// initialize_attesting_sets of the consensus-specs v1.7.5 pyspec computes for the same
 // validators, with every randao mix set to the block hash.
 func TestGetGenesisAttestingSetsMatchesPyspec(t *testing.T) {
 	clConfig := createTestConfig(t, "minimal", map[string]any{
@@ -42,7 +42,7 @@ func TestGetGenesisAttestingSetsMatchesPyspec(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	core := []phase0.ValidatorIndex{14, 21, 28, 35, 13, 20, 27, 34, 12, 19}
+	core := []phase0.ValidatorIndex{12, 13, 14, 19, 20, 21, 27, 28, 34, 35}
 	expected := []*izar.AttestingSet{
 		{Epoch: 0, Core: core, Orbit: []phase0.ValidatorIndex{3, 9, 11, 18, 24, 25}, OrbitCandidateCount: 28},
 		{Epoch: 1, Core: core, Orbit: []phase0.ValidatorIndex{0, 11, 25, 26, 33, 38}, OrbitCandidateCount: 27},

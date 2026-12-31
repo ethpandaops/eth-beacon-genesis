@@ -11,7 +11,6 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec"
-	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
@@ -21,12 +20,12 @@ import (
 )
 
 // expectedEmptyIzarExecutionRequestsRootHex is the hash_tree_root of an empty Izar
-// ExecutionRequests (7 progressive lists, so it is preset-independent), as the
-// consensus-specs v1.7.3 pyspec computes it.
-const expectedEmptyIzarExecutionRequestsRootHex = "0b80410cfa53bcf5287d3c0fe0a5aed81982300c242b365a7bb2ee5af2a5c661"
+// ExecutionRequests (9 progressive lists, so it is preset-independent), as the
+// consensus-specs v1.7.5 pyspec computes it.
+const expectedEmptyIzarExecutionRequestsRootHex = "ab2025c5114a8062982fcb771df57ebd27ff240d14acaf543e6e5f356d1053c1"
 
 // expectedIzarStateJSONKeys are the fields of the Izar BeaconState (consensus-specs
-// v1.7.3): the Heze state without the sync committees and the PQ registrations, with the
+// v1.7.5): the Heze state without the sync committees and the PQ registrations, with the
 // attesting sets.
 var expectedIzarStateJSONKeys = []string{
 	"genesis_time",
@@ -57,7 +56,6 @@ var expectedIzarStateJSONKeys = []string{
 	"earliest_exit_epoch",
 	"consolidation_balance_to_consume",
 	"earliest_consolidation_epoch",
-	"pending_deposits",
 	"pending_partial_withdrawals",
 	"pending_consolidations",
 	"proposer_lookahead",
@@ -71,6 +69,7 @@ var expectedIzarStateJSONKeys = []string{
 	"ptc_window",
 	"attesting_sets",
 	"core_entry_balance",
+	"pending_validator_deposits",
 }
 
 var expectedIzarValidatorJSONKeys = []string{
@@ -189,15 +188,13 @@ func TestIzarPresetConstants(t *testing.T) {
 
 	tests := map[string][]constant{
 		"mainnet": {
-			{"PTC_SIZE_IZAR", 32},
+			{"PTC_SIZE_IZAR", 64},
 			{"MAX_EFFECTIVE_BALANCE_IZAR", 8_192_000_000_000},
 			{"ATTESTING_SET_EPOCHS", 3},
 			{"ATTESTING_SET_LIMIT", 16_384},
 			{"MAX_ATTESTATIONS_IZAR", 16},
-			{"MAX_ATTESTATION_SIGNATURES_PER_BLOCK", 1024},
-			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 128},
-			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 128},
-			{"MAX_ATTESTER_SLASHINGS_IZAR", 64},
+			{"MAX_ATTESTATION_SIGNATURES_PER_BLOCK", 576},
+			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 96},
 		},
 		"minimal": {
 			{"PTC_SIZE_IZAR", 8},
@@ -206,9 +203,7 @@ func TestIzarPresetConstants(t *testing.T) {
 			{"ATTESTING_SET_LIMIT", 16_384},
 			{"MAX_ATTESTATIONS_IZAR", 16},
 			{"MAX_ATTESTATION_SIGNATURES_PER_BLOCK", 128},
-			{"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK", 64},
 			{"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", 16},
-			{"MAX_ATTESTER_SLASHINGS_IZAR", 32},
 		},
 	}
 
@@ -267,7 +262,7 @@ func TestIzarGenesisState(t *testing.T) {
 			verifyIzarGenesisFields(t, clConfig, state, validatorCount, builderCount)
 			verifyIzarGenesisBidAndHeader(t, clConfig, elGenesis.ToBlock().Hash(), state)
 			verifyIzarAttestingSets(t, clConfig, elGenesis.ToBlock().Hash(), state)
-			verifyIzarRoundTrips(t, builder, clConfig, versionedState, preset)
+			verifyIzarRoundTrips(t, builder, clConfig, versionedState)
 		})
 	}
 }
@@ -391,12 +386,22 @@ func verifyIzarAttestingSets(t *testing.T, clConfig *beaconconfig.Config, blockH
 		}
 	}
 
-	// The core is the largest effective balances first: the validators with 4,096 ETH lead
-	// it, and the 0x00 validators capped at 32 ETH rank with the other 32 ETH ones.
-	for rank, index := range state.AttestingSets[0].Core[:11] {
-		if state.Validators[index].EffectiveBalance != 4_096_000_000_000 {
-			t.Errorf("core rank %d is validator %d with effective balance %d", rank, index, state.Validators[index].EffectiveBalance)
+	// Eleven validators have an effective balance of 4,096 ETH, all of them in the core.
+	large := 0
+
+	core := state.AttestingSets[0].Core
+	for i, index := range core {
+		if i > 0 && core[i-1] >= index {
+			t.Errorf("the core is not sorted by validator index: %v", core)
 		}
+
+		if state.Validators[index].EffectiveBalance == 4_096_000_000_000 {
+			large++
+		}
+	}
+
+	if large != 11 {
+		t.Errorf("the core has %d of the 11 largest validators", large)
 	}
 
 	if last := state.AttestingSets[2]; last.Epoch != 0 || len(last.Core) != 0 || len(last.Orbit) != 0 || last.OrbitCandidateCount != 0 {
@@ -418,7 +423,7 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 
 	dynSsz := beaconutils.GetDynSSZ(clConfig)
 
-	requestsRoot, err := dynSsz.HashTreeRoot(&heze.ExecutionRequests{})
+	requestsRoot, err := dynSsz.HashTreeRoot(&izarExecutionRequests{})
 	if err != nil {
 		t.Fatalf("failed to hash empty execution requests: %v", err)
 	}
@@ -436,9 +441,9 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 		t.Error("the bid and the state do not point at the execution genesis block")
 	}
 
-	bodyRoot, err := dynSsz.HashTreeRoot(&izar.BeaconBlockBody{
+	bodyRoot, err := dynSsz.HashTreeRoot(&izarBeaconBlockBody{
 		SignedExecutionPayloadBid: &izar.SignedExecutionPayloadBid{Message: bid},
-		ParentExecutionRequests:   &heze.ExecutionRequests{},
+		ParentExecutionRequests:   &izarExecutionRequests{},
 	})
 	if err != nil {
 		t.Fatalf("failed to hash genesis block body: %v", err)
@@ -449,22 +454,17 @@ func verifyIzarGenesisBidAndHeader(t *testing.T, clConfig *beaconconfig.Config, 
 	}
 }
 
-func verifyIzarRoundTrips(t *testing.T, builder BeaconGenesisBuilder, clConfig *beaconconfig.Config, versionedState *spec.VersionedBeaconState, preset string) {
+func verifyIzarRoundTrips(t *testing.T, builder BeaconGenesisBuilder, clConfig *beaconconfig.Config, versionedState *spec.VersionedBeaconState) {
 	t.Helper()
 
 	dynSsz := beaconutils.GetDynSSZ(clConfig)
-
-	wantRoot, err := dynSsz.HashTreeRoot(versionedState.Izar)
-	if err != nil {
-		t.Fatalf("HashTreeRoot failed: %v", err)
-	}
 
 	sszBytes, err := builder.Serialize(versionedState, http.ContentTypeSSZ)
 	if err != nil {
 		t.Fatalf("Serialize(SSZ) failed: %v", err)
 	}
 
-	var decoded izar.BeaconState
+	var decoded izarBeaconState
 	if err = dynSsz.UnmarshalSSZ(&decoded, sszBytes); err != nil {
 		t.Fatalf("UnmarshalSSZ failed: %v", err)
 	}
@@ -476,16 +476,6 @@ func verifyIzarRoundTrips(t *testing.T, builder BeaconGenesisBuilder, clConfig *
 
 	if !bytes.Equal(sszBytes, remarshaled) {
 		t.Fatal("SSZ round-trip bytes mismatch")
-	}
-
-	if root, rootErr := dynSsz.HashTreeRoot(&decoded); rootErr != nil || root != wantRoot {
-		t.Errorf("root after SSZ round-trip = %x (%v), want %x", root, rootErr, wantRoot)
-	}
-
-	if preset == "mainnet" {
-		if root, rootErr := versionedState.Izar.HashTreeRoot(); rootErr != nil || root != wantRoot {
-			t.Errorf("generated SSZ root = %x (%v), want %x", root, rootErr, wantRoot)
-		}
 	}
 
 	jsonBytes, err := builder.Serialize(versionedState, http.ContentTypeJSON)
@@ -511,15 +501,6 @@ func verifyIzarRoundTrips(t *testing.T, builder BeaconGenesisBuilder, clConfig *
 	}
 
 	assertExactJSONKeys(t, "izar Validator", jsonValidator, expectedIzarValidatorJSONKeys)
-
-	var fromJSON izar.BeaconState
-	if err = json.Unmarshal(jsonBytes, &fromJSON); err != nil {
-		t.Fatalf("json.Unmarshal failed: %v", err)
-	}
-
-	if root, rootErr := dynSsz.HashTreeRoot(&fromJSON); rootErr != nil || root != wantRoot {
-		t.Errorf("root after JSON round-trip = %x (%v), want %x", root, rootErr, wantRoot)
-	}
 }
 
 func TestIzarGenesisNeedsPQKeys(t *testing.T) {

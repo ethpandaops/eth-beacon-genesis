@@ -63,7 +63,7 @@ func mnemonicFingerprint(seed []byte) string {
 }
 
 func (s *XMSSPubkeySource) fileBase(seed []byte, role PQRole) string {
-	return fmt.Sprintf("%s-%d-%s", mnemonicFingerprint(seed), s.ChainID, role)
+	return fmt.Sprintf("%s-%d-%s-g%d", mnemonicFingerprint(seed), s.ChainID, role, pqGeneration)
 }
 
 func (s *XMSSPubkeySource) fileName(seed []byte, role PQRole) string {
