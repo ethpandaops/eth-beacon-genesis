@@ -27,7 +27,7 @@ const (
 	xmssParamsFileExt = ".json"
 
 	// PQKeyLeanVM is the leanVM release of the keys this tool reads and derives.
-	PQKeyLeanVM = "0.25"
+	PQKeyLeanVM = "0.27"
 )
 
 // XMSSPubkeySource provides the leanXMSS public keys and VRF roots of the ERC-8517
@@ -63,7 +63,7 @@ func mnemonicFingerprint(seed []byte) string {
 }
 
 func (s *XMSSPubkeySource) fileBase(seed []byte, role PQRole) string {
-	return fmt.Sprintf("%s-%d-%s", mnemonicFingerprint(seed), s.ChainID, role)
+	return fmt.Sprintf("%s-%d-%s-g%d", mnemonicFingerprint(seed), s.ChainID, role, pqGeneration)
 }
 
 func (s *XMSSPubkeySource) fileName(seed []byte, role PQRole) string {

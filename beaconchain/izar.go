@@ -10,7 +10,6 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
-	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -29,7 +28,7 @@ type izarBuilder struct {
 	validators      []*validators.Validator
 }
 
-// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.3). Izar
+// NewIzarBuilder returns a builder of Izar genesis states (consensus-specs v1.7.5). Izar
 // replaces BLS with leanXMSS (EIP-8530), so every validator and builder needs PQ keys, and
 // has validators attest in a core and a rotating orbit instead of all at once (EIP-8558).
 func NewIzarBuilder(elGenesis *core.Genesis, clConfig *beaconconfig.Config) BeaconGenesisBuilder {
@@ -61,8 +60,7 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 		return nil, fmt.Errorf("extra data is %d bytes, max is %d", len(extra), 32)
 	}
 
-	// Izar has the ExecutionRequests of Heze.
-	emptyExecutionRequests := &heze.ExecutionRequests{}
+	emptyExecutionRequests := &izarExecutionRequests{}
 
 	executionRequestsRoot, err := b.dynSsz.HashTreeRoot(emptyExecutionRequests)
 	if err != nil {
@@ -70,7 +68,7 @@ func (b *izarBuilder) BuildState() (*spec.VersionedBeaconState, error) {
 	}
 
 	// The body has no sync aggregate (EIP-8390); its VRF reveal and bid signature are zero.
-	genesisBlockBody := &izar.BeaconBlockBody{
+	genesisBlockBody := &izarBeaconBlockBody{
 		SignedExecutionPayloadBid: &izar.SignedExecutionPayloadBid{
 			Message: &gloas.ExecutionPayloadBid{
 				ParentBlockHash:       phase0.Hash32(genesisBlockHash),
@@ -189,9 +187,14 @@ func (b *izarBuilder) Serialize(state *spec.VersionedBeaconState, contentType ht
 
 	switch contentType {
 	case http.ContentTypeSSZ:
-		return b.dynSsz.MarshalSSZ(state.Izar)
+		izarState, err := newIzarBeaconState(state.Izar)
+		if err != nil {
+			return nil, err
+		}
+
+		return b.dynSsz.MarshalSSZ(izarState)
 	case http.ContentTypeJSON:
-		return state.Izar.MarshalJSON()
+		return izarStateJSON(state.Izar)
 	default:
 		return nil, fmt.Errorf("unsupported content type: %s", contentType)
 	}

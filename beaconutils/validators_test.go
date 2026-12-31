@@ -401,7 +401,7 @@ func TestGetGenesisValidatorsIzar(t *testing.T) {
 
 			got := vals[0]
 
-			if got.ValidatorVersion != 0 || got.PublicKey[0] != 0x11 || got.VRFRoot[0] != 0x22 {
+			if got.ValidatorVersion != pqValidatorVersion || got.PublicKey[0] != 0x11 || got.VRFRoot[0] != 0x22 {
 				t.Errorf("version or keys are wrong: %d %x %x", got.ValidatorVersion, got.PublicKey[:1], got.VRFRoot[:1])
 			}
 

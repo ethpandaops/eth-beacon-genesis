@@ -3,6 +3,7 @@ module github.com/ethpandaops/eth-beacon-genesis
 go 1.26.10
 
 require (
+	github.com/OffchainLabs/go-bitfield v0.0.0-20251031151322-f427d04d8506
 	github.com/ethereum/go-ethereum v1.17.11
 	github.com/ethpandaops/go-eth2-client v0.1.16-0.20261224223946-de92e58a0e3c
 	github.com/herumi/bls-eth-go-binary v1.39.0
@@ -16,13 +17,12 @@ require (
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
-	leanvm.org/go v0.25.0
+	leanvm.org/go v0.27.1
 )
 
 require (
 	github.com/0xPolygonHermez/zisk/ziskasm/lang/go v0.0.0-20261103142117-f557332704da // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
-	github.com/OffchainLabs/go-bitfield v0.0.0-20251031151322-f427d04d8506 // indirect
 	github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime v0.0.0-20251001021608-1fe7b43fc4d6 // indirect
 	github.com/VictoriaMetrics/fastcache v1.13.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
